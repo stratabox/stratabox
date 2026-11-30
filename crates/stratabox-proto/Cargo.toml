@@ -1,0 +1,57 @@
+[package]
+name = "stratabox-proto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Shared wire DTOs, Sandbox ID codec, protocol constants, RPC framing, and runtime/storage traits for StrataBox"
+
+[lints]
+workspace = true
+
+[features]
+default = ["host"]
+host = ["dep:async-trait", "dep:sha2", "dep:hex", "tokio/net"]
+axum = ["dep:axum"]
+test-utils = [
+    "host",
+    "dep:dashmap",
+    "dep:parking_lot",
+    "dep:tempfile",
+    "tokio/fs",
+    "tokio/macros",
+    "tokio/rt",
+    "tokio/sync",
+    "tokio/time",
+]
+
+[dependencies]
+async-trait = { workspace = true, optional = true }
+axum = { workspace = true, optional = true }
+base64.workspace = true
+dashmap = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
+parking_lot = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+thiserror.workspace = true
+tokio = { version = "1", default-features = false, features = ["io-util"] }
+uuid.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+dashmap.workspace = true
+parking_lot.workspace = true
+tempfile.workspace = true
+tokio = { version = "1", default-features = false, features = [
+    "fs",
+    "io-util",
+    "macros",
+    "net",
+    "rt",
+    "rt-multi-thread",
+    "sync",
+    "time",
+] }

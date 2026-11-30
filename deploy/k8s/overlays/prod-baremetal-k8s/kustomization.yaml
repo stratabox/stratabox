@@ -1,0 +1,61 @@
+# StrataBox Production Bare-Metal Multi-Node Kubernetes Overlay.
+#
+# Prerequisites before `kubectl apply -k deploy/k8s/overlays/prod-baremetal-k8s`:
+# 1. Provision bare-metal Edge nodes with `deploy/k8s/node-prep/prep-edge-node.sh`
+#    (3-volume NVMe store/runtime/swap, kubelet NodeSwap, AppArmor, sysctl, labels & taint).
+# 2. Mount shared 3FS read/write layer store at `/mnt/3fs/stratabox-layers` on Edge nodes.
+# 3. Inject Secret `stratabox-control-secrets` (key `STRATABOX_ROOT_TOKEN`) in namespace
+#    `stratabox-control` via ExternalSecrets / Vault / SealedSecrets
+#    (see `externalsecret.example.yaml` and `../../base/control/secret.example.yaml`).
+# 4. Configure `ingress-nginx-controller` ConfigMap with `ssl-protocols: "TLSv1.3"`,
+#    `allow-snippet-annotations: "true"`, and `stratabox_fanout` `http-snippet`
+#    (see `../../base/control/ingress.yaml`).
+# 5. Ensure Prometheus Operator CRDs (`monitoring.coreos.com/v1`) are installed.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - ../../base/monitoring
+
+# Pin immutable GHCR release tags (built from `deploy/docker/Dockerfile.{control,edge}`).
+# In regulated/production environments, prefer pinning the exact SHA-256 digest
+# (uncomment `digest:` and remove `newTag:`):
+images:
+  - name: ghcr.io/stratabox/stratabox-control
+    newName: ghcr.io/stratabox/stratabox-control
+    newTag: v0.1.1
+    # digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: ghcr.io/stratabox/stratabox-edge
+    newName: ghcr.io/stratabox/stratabox-edge
+    newTag: v0.1.1
+    # digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+patches:
+  - path: patch-control-prod.yaml
+  - path: patch-edge-container-prod.yaml
+  - path: patch-edge-microvm-prod.yaml
+  - path: patch-ingress-prod.yaml
+  - path: patch-networkpolicy-prod.yaml
+  # Wire `--shared-3fs-dir=/mnt/3fs/stratabox-layers` into both production Edge pools
+  # (`crates/stratabox-daemon/src/ops_cli/`: `Commands::Edge::shared_3fs_dir`).
+  - target:
+      group: apps
+      version: v1
+      kind: DaemonSet
+      name: stratabox-edge-container
+      namespace: stratabox-edge
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: "--shared-3fs-dir=/mnt/3fs/stratabox-layers"
+  - target:
+      group: apps
+      version: v1
+      kind: DaemonSet
+      name: stratabox-edge-microvm
+      namespace: stratabox-edge
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: "--shared-3fs-dir=/mnt/3fs/stratabox-layers"

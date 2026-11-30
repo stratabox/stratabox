@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stratabox-harbor"
+version = "0.1.1"
+description = "Harbor Framework environment backend powered by StrataBox elastic sandboxes."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "harbor>=0.27.0",
+    "stratabox>=0.1.1",
+    "pydantic>=2.10.0",
+    "tenacity>=9.0.0",
+    "dockerfile-parse>=2.0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.4.0",
+    "pytest-asyncio>=1.0.0",
+    "ruff>=0.11.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["stratabox_harbor*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = ["-v", "--tb=short"]
+markers = [
+    "unit: fast unit tests with mocked StrataBox SDK",
+    "contract: Harbor BaseEnvironment / EnvironmentFactory contract tests",
+    "live: live end-to-end tests requiring a running StrataBox cluster (STRATABOX_LIVE_ENDPOINT)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+ignore = ["E501"]

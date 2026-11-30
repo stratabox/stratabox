@@ -1,0 +1,643 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-11-30T04:05:27.406363+00:00",
+  "prep_wall_s": 1011.14,
+  "shared_3fs_dir": "/mnt/shared-3fs",
+  "chunk_size_bytes": 262144,
+  "track_b1": {
+    "jsonl_path": "/opt/stratabox-loadgen/hf-track-b/track_b1_swesmith.jsonl",
+    "dataset": "Kwai-Klear/SWE-smith-mini_swe_agent_plus-trajectories-66k",
+    "env_dataset": "SWE-bench/SWE-smith",
+    "trajectory_count": 400,
+    "unique_image_count": 5,
+    "turns_summary": {
+      "count": 400,
+      "min": 28,
+      "p50": 36.0,
+      "avg": 39.1,
+      "p95": 60.0,
+      "max": 71
+    },
+    "total_compressed_bytes": 8148018592,
+    "total_uncompressed_bytes": 8148060517,
+    "total_erofs_bytes": 18499149824,
+    "layers": [
+      {
+        "track": "B1",
+        "source_family": "SWE-smith",
+        "docker_image": "jyangballin/swesmith.x86_64.pygments_1776_pygments.27649ebb:latest",
+        "raw_docker_image": "jyangballin/swesmith.x86_64.pygments_1776_pygments.27649ebb",
+        "layer_id": "base/b1-swesmith-swesmith.x86_64.pygments_1776_pygments.27649ebb:6ae4451a",
+        "compressed_bytes": 1346657927,
+        "oci_layer_count": 12,
+        "slug": "base_b1-swesmith-swesmith.x86_64.pygments_1776_pygments.27649ebb_6ae4451a",
+        "oci_uncompressed_bytes": 1346666310,
+        "oci_input_logical_bytes": 4264202874,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 3183206400,
+        "erofs_total_256k_chunks": 12143,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 176.96
+      },
+      {
+        "track": "B1",
+        "source_family": "SWE-smith",
+        "docker_image": "jyangballin/swesmith.x86_64.oauthlib_1776_oauthlib.1fd52536:latest",
+        "raw_docker_image": "jyangballin/swesmith.x86_64.oauthlib_1776_oauthlib.1fd52536",
+        "layer_id": "base/b1-swesmith-swesmith.x86_64.oauthlib_1776_oauthlib.1fd52536:d464db22",
+        "compressed_bytes": 1336026495,
+        "oci_layer_count": 12,
+        "slug": "base_b1-swesmith-swesmith.x86_64.oauthlib_1776_oauthlib.1fd52536_d464db22",
+        "oci_uncompressed_bytes": 1336034879,
+        "oci_input_logical_bytes": 4221247292,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 3132743680,
+        "erofs_total_256k_chunks": 11951,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 168.99
+      },
+      {
+        "track": "B1",
+        "source_family": "SWE-smith",
+        "docker_image": "jyangballin/swesmith.x86_64.pandas-dev_1776_pandas.95280573:latest",
+        "raw_docker_image": "jyangballin/swesmith.x86_64.pandas-dev_1776_pandas.95280573",
+        "layer_id": "base/b1-swesmith-swesmith.x86_64.pandas-dev_1776_pandas.95280573:8a3bcb77",
+        "compressed_bytes": 2659706944,
+        "oci_layer_count": 12,
+        "slug": "base_b1-swesmith-swesmith.x86_64.pandas-dev_1776_pandas.95280573_8a3bcb77",
+        "oci_uncompressed_bytes": 2659715332,
+        "oci_input_logical_bytes": 6659209227,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 5628424192,
+        "erofs_total_256k_chunks": 21471,
+        "compacted_part_count": 3,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 273.55
+      },
+      {
+        "track": "B1",
+        "source_family": "SWE-smith",
+        "docker_image": "jyangballin/swesmith.x86_64.cantools_1776_cantools.0c6a7871:latest",
+        "raw_docker_image": "jyangballin/swesmith.x86_64.cantools_1776_cantools.0c6a7871",
+        "layer_id": "base/b1-swesmith-swesmith.x86_64.cantools_1776_cantools.0c6a7871:815b13c9",
+        "compressed_bytes": 1471640179,
+        "oci_layer_count": 12,
+        "slug": "base_b1-swesmith-swesmith.x86_64.cantools_1776_cantools.0c6a7871_815b13c9",
+        "oci_uncompressed_bytes": 1471648566,
+        "oci_input_logical_bytes": 4505536862,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 3431165952,
+        "erofs_total_256k_chunks": 13089,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 188.86
+      },
+      {
+        "track": "B1",
+        "source_family": "SWE-smith",
+        "docker_image": "jyangballin/swesmith.x86_64.pycqa_1776_flake8.cf1542ce:latest",
+        "raw_docker_image": "jyangballin/swesmith.x86_64.pycqa_1776_flake8.cf1542ce",
+        "layer_id": "base/b1-swesmith-swesmith.x86_64.pycqa_1776_flake8.cf1542ce:389a6fca",
+        "compressed_bytes": 1333987047,
+        "oci_layer_count": 12,
+        "slug": "base_b1-swesmith-swesmith.x86_64.pycqa_1776_flake8.cf1542ce_389a6fca",
+        "oci_uncompressed_bytes": 1333995430,
+        "oci_input_logical_bytes": 4211546515,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 3123609600,
+        "erofs_total_256k_chunks": 11916,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 136.45
+      }
+    ]
+  },
+  "track_b2": {
+    "jsonl_path": "/opt/stratabox-loadgen/hf-track-b/track_b2_sparse_long.jsonl",
+    "datasets": [
+      "SWE-Gym/OpenHands-Sampled-Trajectories",
+      "nebius/SWE-rebench-openhands-trajectories"
+    ],
+    "env_datasets": [
+      "SWE-Gym/SWE-Gym",
+      "nebius/SWE-rebench"
+    ],
+    "trajectory_count": 14,
+    "swegym_trajectory_count": 8,
+    "swerebench_trajectory_count": 6,
+    "unique_image_count": 14,
+    "swegym_image_count": 8,
+    "swerebench_image_count": 6,
+    "turns_summary": {
+      "count": 14,
+      "min": 30,
+      "p50": 30.5,
+      "avg": 56.4,
+      "p95": 95.7,
+      "max": 97
+    },
+    "swerebench_turns_summary": {
+      "count": 6,
+      "min": 87,
+      "p50": 91.0,
+      "avg": 91.5,
+      "p95": 96.5,
+      "max": 97
+    },
+    "total_compressed_bytes": 19131522987,
+    "total_uncompressed_bytes": 19131665531,
+    "total_erofs_bytes": 41807532032,
+    "layers": [
+      {
+        "track": "B2",
+        "source_family": "SWE-Gym",
+        "instance_id": "getmoto__moto-5417",
+        "docker_image": "xingyaoww/sweb.eval.x86_64.getmoto_s_moto-5417:latest",
+        "raw_docker_image": "xingyaoww/sweb.eval.x86_64.getmoto_s_moto-5417:latest",
+        "layer_id": "base/b2-swegym-sweb.eval.x86_64.getmoto_s_moto-5417:6e8d4503",
+        "compressed_bytes": 1161402307,
+        "oci_layer_count": 13,
+        "slug": "base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-5417_6e8d4503",
+        "oci_uncompressed_bytes": 1161410964,
+        "oci_input_logical_bytes": 3209111535,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 2613284864,
+        "erofs_total_256k_chunks": 9969,
+        "compacted_part_count": 1,
+        "shared_erofs_files": [],
+        "multidev_256k": {
+          "manifest_path": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-5417_6e8d4503.multidev.oci-manifest.json",
+          "meta_erofs_bytes": 8278016,
+          "data_blob_bytes": 2605010944,
+          "chunk_size_bytes": 262144,
+          "total_256k_chunks": 9938,
+          "meta_overhead_pct": 0.317,
+          "files": [
+            {
+              "meta_erofs": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-5-ea59fe839a09.meta.erofs",
+              "data_blob": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-5-ea59fe839a09.data.blob",
+              "meta_bytes": 8278016,
+              "blob_bytes": 2605010944
+            }
+          ]
+        },
+        "import_wall_s": 260.27
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-Gym",
+        "instance_id": "python__mypy-5617",
+        "docker_image": "xingyaoww/sweb.eval.x86_64.python_s_mypy-5617:latest",
+        "raw_docker_image": "xingyaoww/sweb.eval.x86_64.python_s_mypy-5617:latest",
+        "layer_id": "base/b2-swegym-sweb.eval.x86_64.python_s_mypy-5617:4308ad63",
+        "compressed_bytes": 1065564351,
+        "oci_layer_count": 13,
+        "slug": "base_b2-swegym-sweb.eval.x86_64.python_s_mypy-5617_4308ad63",
+        "oci_uncompressed_bytes": 1065573007,
+        "oci_input_logical_bytes": 2907759981,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 2350071808,
+        "erofs_total_256k_chunks": 8965,
+        "compacted_part_count": 1,
+        "shared_erofs_files": [],
+        "multidev_256k": {
+          "manifest_path": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.python_s_mypy-5617_4308ad63.multidev.oci-manifest.json",
+          "meta_erofs_bytes": 6447104,
+          "data_blob_bytes": 2343628800,
+          "chunk_size_bytes": 262144,
+          "total_256k_chunks": 8941,
+          "meta_overhead_pct": 0.274,
+          "files": [
+            {
+              "meta_erofs": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.python_s_mypy-56-8658e58b3ddc.meta.erofs",
+              "data_blob": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.python_s_mypy-56-8658e58b3ddc.data.blob",
+              "meta_bytes": 6447104,
+              "blob_bytes": 2343628800
+            }
+          ]
+        },
+        "import_wall_s": 202.16
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-Gym",
+        "instance_id": "getmoto__moto-6470",
+        "docker_image": "xingyaoww/sweb.eval.x86_64.getmoto_s_moto-6470:latest",
+        "raw_docker_image": "xingyaoww/sweb.eval.x86_64.getmoto_s_moto-6470:latest",
+        "layer_id": "base/b2-swegym-sweb.eval.x86_64.getmoto_s_moto-6470:6f3eb4d4",
+        "compressed_bytes": 1171719804,
+        "oci_layer_count": 13,
+        "slug": "base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-6470_6f3eb4d4",
+        "oci_uncompressed_bytes": 1171728465,
+        "oci_input_logical_bytes": 3266595989,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 2696880128,
+        "erofs_total_256k_chunks": 10288,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": {
+          "manifest_path": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-6470_6f3eb4d4.multidev.oci-manifest.json",
+          "meta_erofs_bytes": 8540160,
+          "data_blob_bytes": 2688339968,
+          "chunk_size_bytes": 262144,
+          "total_256k_chunks": 10256,
+          "meta_overhead_pct": 0.317,
+          "files": [
+            {
+              "meta_erofs": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-6-043bbd57ebc7.meta.erofs",
+              "data_blob": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-6-043bbd57ebc7.data.blob",
+              "meta_bytes": 6062080,
+              "blob_bytes": 2220212224
+            },
+            {
+              "meta_erofs": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-6-6bda35131bd4.meta.erofs",
+              "data_blob": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-6-6bda35131bd4.data.blob",
+              "meta_bytes": 2478080,
+              "blob_bytes": 468127744
+            }
+          ]
+        },
+        "import_wall_s": 244.57
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-Gym",
+        "instance_id": "conan-io__conan-13403",
+        "docker_image": "xingyaoww/sweb.eval.x86_64.conan-io_s_conan-13403:latest",
+        "raw_docker_image": "xingyaoww/sweb.eval.x86_64.conan-io_s_conan-13403:latest",
+        "layer_id": "base/b2-swegym-sweb.eval.x86_64.conan-io_s_conan-13403:49d1514e",
+        "compressed_bytes": 1052213581,
+        "oci_layer_count": 13,
+        "slug": "base_b2-swegym-sweb.eval.x86_64.conan-io_s_conan-13403_49d1514e",
+        "oci_uncompressed_bytes": 1052222240,
+        "oci_input_logical_bytes": 2955921247,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 2365296640,
+        "erofs_total_256k_chunks": 9023,
+        "compacted_part_count": 1,
+        "shared_erofs_files": [],
+        "multidev_256k": {
+          "manifest_path": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.conan-io_s_conan-13403_49d1514e.multidev.oci-manifest.json",
+          "meta_erofs_bytes": 6709248,
+          "data_blob_bytes": 2358587392,
+          "chunk_size_bytes": 262144,
+          "total_256k_chunks": 8998,
+          "meta_overhead_pct": 0.284,
+          "files": [
+            {
+              "meta_erofs": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.conan-io_s_conan-a8509a15f309.meta.erofs",
+              "data_blob": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.conan-io_s_conan-a8509a15f309.data.blob",
+              "meta_bytes": 6709248,
+              "blob_bytes": 2358587392
+            }
+          ]
+        },
+        "import_wall_s": 199.39
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-Gym",
+        "instance_id": "pydantic__pydantic-5662",
+        "docker_image": "xingyaoww/sweb.eval.x86_64.pydantic_s_pydantic-5662:latest",
+        "raw_docker_image": "xingyaoww/sweb.eval.x86_64.pydantic_s_pydantic-5662:latest",
+        "layer_id": "base/b2-swegym-sweb.eval.x86_64.pydantic_s_pydantic-5662:5e487599",
+        "compressed_bytes": 1375412118,
+        "oci_layer_count": 13,
+        "slug": "base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydantic-5662_5e487599",
+        "oci_uncompressed_bytes": 1375420773,
+        "oci_input_logical_bytes": 3566021256,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 3003670528,
+        "erofs_total_256k_chunks": 11459,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": {
+          "manifest_path": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydantic-5662_5e487599.multidev.oci-manifest.json",
+          "meta_erofs_bytes": 10297344,
+          "data_blob_bytes": 2993377280,
+          "chunk_size_bytes": 262144,
+          "total_256k_chunks": 11419,
+          "meta_overhead_pct": 0.343,
+          "files": [
+            {
+              "meta_erofs": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydan-5c78319bd48f.meta.erofs",
+              "data_blob": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydan-5c78319bd48f.data.blob",
+              "meta_bytes": 5955584,
+              "blob_bytes": 2161422336
+            },
+            {
+              "meta_erofs": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydan-b0d70bf8d6b8.meta.erofs",
+              "data_blob": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydan-b0d70bf8d6b8.data.blob",
+              "meta_bytes": 4341760,
+              "blob_bytes": 831954944
+            }
+          ]
+        },
+        "import_wall_s": 293.15
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-Gym",
+        "instance_id": "pydantic__pydantic-8525",
+        "docker_image": "xingyaoww/sweb.eval.x86_64.pydantic_s_pydantic-8525:latest",
+        "raw_docker_image": "xingyaoww/sweb.eval.x86_64.pydantic_s_pydantic-8525:latest",
+        "layer_id": "base/b2-swegym-sweb.eval.x86_64.pydantic_s_pydantic-8525:fff2cf3f",
+        "compressed_bytes": 1410289948,
+        "oci_layer_count": 13,
+        "slug": "base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydantic-8525_fff2cf3f",
+        "oci_uncompressed_bytes": 1410298604,
+        "oci_input_logical_bytes": 3658288890,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 3090259968,
+        "erofs_total_256k_chunks": 11789,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": {
+          "manifest_path": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydantic-8525_fff2cf3f.multidev.oci-manifest.json",
+          "meta_erofs_bytes": 10326016,
+          "data_blob_bytes": 3079938048,
+          "chunk_size_bytes": 262144,
+          "total_256k_chunks": 11750,
+          "meta_overhead_pct": 0.334,
+          "files": [
+            {
+              "meta_erofs": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydan-a03c39a2f32f.meta.erofs",
+              "data_blob": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydan-a03c39a2f32f.data.blob",
+              "meta_bytes": 5955584,
+              "blob_bytes": 2161422336
+            },
+            {
+              "meta_erofs": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydan-f3e2b4c59d4c.meta.erofs",
+              "data_blob": "/mnt/shared-3fs/multidev/base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydan-f3e2b4c59d4c.data.blob",
+              "meta_bytes": 4370432,
+              "blob_bytes": 918515712
+            }
+          ]
+        },
+        "import_wall_s": 282.3
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-Gym",
+        "instance_id": "python__mypy-10658",
+        "docker_image": "xingyaoww/sweb.eval.x86_64.python_s_mypy-10658:latest",
+        "raw_docker_image": "xingyaoww/sweb.eval.x86_64.python_s_mypy-10658:latest",
+        "layer_id": "base/b2-swegym-sweb.eval.x86_64.python_s_mypy-10658:f5683e38",
+        "compressed_bytes": 1038924726,
+        "oci_layer_count": 13,
+        "slug": "base_b2-swegym-sweb.eval.x86_64.python_s_mypy-10658_f5683e38",
+        "oci_uncompressed_bytes": 1038933381,
+        "oci_input_logical_bytes": 2879857665,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 2320867328,
+        "erofs_total_256k_chunks": 8854,
+        "compacted_part_count": 1,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 108.51
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-Gym",
+        "instance_id": "conan-io__conan-14296",
+        "docker_image": "xingyaoww/sweb.eval.x86_64.conan-io_s_conan-14296:latest",
+        "raw_docker_image": "xingyaoww/sweb.eval.x86_64.conan-io_s_conan-14296:latest",
+        "layer_id": "base/b2-swegym-sweb.eval.x86_64.conan-io_s_conan-14296:39c7d842",
+        "compressed_bytes": 1052405214,
+        "oci_layer_count": 13,
+        "slug": "base_b2-swegym-sweb.eval.x86_64.conan-io_s_conan-14296_39c7d842",
+        "oci_uncompressed_bytes": 1052413872,
+        "oci_input_logical_bytes": 2956510657,
+        "oci_workdir": "/testbed",
+        "oci_env": [
+          "PATH=/opt/miniconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TZ=Etc/UTC"
+        ],
+        "erofs_total_bytes": 2365972480,
+        "erofs_total_256k_chunks": 9026,
+        "compacted_part_count": 1,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 115.5
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-rebench",
+        "instance_id": "reframe-hpc__reframe-2533",
+        "docker_image": "swerebench/sweb.eval.x86_64.reframe-hpc_1776_reframe-2533:latest",
+        "raw_docker_image": "swerebench/sweb.eval.x86_64.reframe-hpc_1776_reframe-2533",
+        "layer_id": "base/b2-swerebench-sweb.eval.x86_64.reframe-hpc_1776_reframe-2533:1bdd641c",
+        "compressed_bytes": 1465558249,
+        "oci_layer_count": 17,
+        "slug": "base_b2-swerebench-sweb.eval.x86_64.reframe-hpc_1776_reframe-2533_1bdd641c",
+        "oci_uncompressed_bytes": 1465572398,
+        "oci_input_logical_bytes": 4210966353,
+        "oci_workdir": "/",
+        "oci_env": [
+          "RECORD_JSON_PATH=record.json",
+          "LANG=C.UTF-8",
+          "LC_ALL=C.UTF-8",
+          "JAVA_HOME=/lib/jvm/java-17-openjdk-amd64",
+          "PATH=/opt/conda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/lib/jvm/java-17-openjdk-amd64/bin"
+        ],
+        "erofs_total_bytes": 3402125312,
+        "erofs_total_256k_chunks": 12979,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 178.15
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-rebench",
+        "instance_id": "elastic__rally-436",
+        "docker_image": "swerebench/sweb.eval.x86_64.elastic_1776_rally-436:latest",
+        "raw_docker_image": "swerebench/sweb.eval.x86_64.elastic_1776_rally-436",
+        "layer_id": "base/b2-swerebench-sweb.eval.x86_64.elastic_1776_rally-436:177dfc75",
+        "compressed_bytes": 1311274199,
+        "oci_layer_count": 6,
+        "slug": "base_b2-swerebench-sweb.eval.x86_64.elastic_1776_rally-436_177dfc75",
+        "oci_uncompressed_bytes": 1311285776,
+        "oci_input_logical_bytes": 3831949789,
+        "oci_workdir": "/",
+        "oci_env": [
+          "LANG=C.UTF-8",
+          "LC_ALL=C.UTF-8",
+          "JAVA_HOME=/lib/jvm/java-17-openjdk-amd64",
+          "PATH=/opt/conda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/lib/jvm/java-17-openjdk-amd64/bin"
+        ],
+        "erofs_total_bytes": 3202260992,
+        "erofs_total_256k_chunks": 12216,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 151.99
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-rebench",
+        "instance_id": "NCAS-CMS__cfdm-114",
+        "docker_image": "swerebench/sweb.eval.x86_64.ncas-cms_1776_cfdm-114:latest",
+        "raw_docker_image": "swerebench/sweb.eval.x86_64.ncas-cms_1776_cfdm-114",
+        "layer_id": "base/b2-swerebench-sweb.eval.x86_64.ncas-cms_1776_cfdm-114:4c126d24",
+        "compressed_bytes": 1566541411,
+        "oci_layer_count": 6,
+        "slug": "base_b2-swerebench-sweb.eval.x86_64.ncas-cms_1776_cfdm-114_4c126d24",
+        "oci_uncompressed_bytes": 1566553121,
+        "oci_input_logical_bytes": 4799048015,
+        "oci_workdir": "/",
+        "oci_env": [
+          "LANG=C.UTF-8",
+          "LC_ALL=C.UTF-8",
+          "JAVA_HOME=/lib/jvm/java-17-openjdk-amd64",
+          "PATH=/opt/conda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/lib/jvm/java-17-openjdk-amd64/bin"
+        ],
+        "erofs_total_bytes": 3676921856,
+        "erofs_total_256k_chunks": 14027,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 219.8
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-rebench",
+        "instance_id": "PlasmaFAIR__sdf-xarray-24",
+        "docker_image": "swerebench/sweb.eval.x86_64.plasmafair_1776_sdf-xarray-24:latest",
+        "raw_docker_image": "swerebench/sweb.eval.x86_64.plasmafair_1776_sdf-xarray-24",
+        "layer_id": "base/b2-swerebench-sweb.eval.x86_64.plasmafair_1776_sdf-xarray-24:b7217351",
+        "compressed_bytes": 1657306493,
+        "oci_layer_count": 6,
+        "slug": "base_b2-swerebench-sweb.eval.x86_64.plasmafair_1776_sdf-xarray-24_b7217351",
+        "oci_uncompressed_bytes": 1657318362,
+        "oci_input_logical_bytes": 4691137078,
+        "oci_workdir": "/",
+        "oci_env": [
+          "LANG=C.UTF-8",
+          "LC_ALL=C.UTF-8",
+          "JAVA_HOME=/lib/jvm/java-17-openjdk-amd64",
+          "PATH=/opt/conda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/lib/jvm/java-17-openjdk-amd64/bin"
+        ],
+        "erofs_total_bytes": 3661332480,
+        "erofs_total_256k_chunks": 13967,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 179.49
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-rebench",
+        "instance_id": "wyfo__apischema-259",
+        "docker_image": "swerebench/sweb.eval.x86_64.wyfo_1776_apischema-259:latest",
+        "raw_docker_image": "swerebench/sweb.eval.x86_64.wyfo_1776_apischema-259",
+        "layer_id": "base/b2-swerebench-sweb.eval.x86_64.wyfo_1776_apischema-259:bcde50f9",
+        "compressed_bytes": 1308457056,
+        "oci_layer_count": 6,
+        "slug": "base_b2-swerebench-sweb.eval.x86_64.wyfo_1776_apischema-259_bcde50f9",
+        "oci_uncompressed_bytes": 1308469050,
+        "oci_input_logical_bytes": 3874445805,
+        "oci_workdir": "/",
+        "oci_env": [
+          "LANG=C.UTF-8",
+          "LC_ALL=C.UTF-8",
+          "JAVA_HOME=/lib/jvm/java-17-openjdk-amd64",
+          "PATH=/opt/conda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/lib/jvm/java-17-openjdk-amd64/bin"
+        ],
+        "erofs_total_bytes": 3173707776,
+        "erofs_total_256k_chunks": 12107,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 138.42
+      },
+      {
+        "track": "B2",
+        "source_family": "SWE-rebench",
+        "instance_id": "tobymao__sqlglot-444",
+        "docker_image": "swerebench/sweb.eval.x86_64.tobymao_1776_sqlglot-444:latest",
+        "raw_docker_image": "swerebench/sweb.eval.x86_64.tobymao_1776_sqlglot-444",
+        "layer_id": "base/b2-swerebench-sweb.eval.x86_64.tobymao_1776_sqlglot-444:0609f391",
+        "compressed_bytes": 2494453530,
+        "oci_layer_count": 6,
+        "slug": "base_b2-swerebench-sweb.eval.x86_64.tobymao_1776_sqlglot-444_0609f391",
+        "oci_uncompressed_bytes": 2494465518,
+        "oci_input_logical_bytes": 5244829007,
+        "oci_workdir": "/",
+        "oci_env": [
+          "LANG=C.UTF-8",
+          "LC_ALL=C.UTF-8",
+          "JAVA_HOME=/lib/jvm/java-17-openjdk-amd64",
+          "PATH=/opt/conda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/lib/jvm/java-17-openjdk-amd64/bin"
+        ],
+        "erofs_total_bytes": 3884879872,
+        "erofs_total_256k_chunks": 14820,
+        "compacted_part_count": 2,
+        "shared_erofs_files": [],
+        "multidev_256k": null,
+        "import_wall_s": 174.17
+      }
+    ]
+  },
+  "control_catalog_check": {
+    "reachable": true,
+    "total_cluster_layers": 51,
+    "expected_count": 19,
+    "visible_expected_count": 19
+  }
+}

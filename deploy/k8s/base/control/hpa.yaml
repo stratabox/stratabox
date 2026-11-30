@@ -1,0 +1,47 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: stratabox-control
+  namespace: stratabox-control
+  labels:
+    app.kubernetes.io/name: stratabox-control
+    app.kubernetes.io/component: control-plane
+    app.kubernetes.io/part-of: stratabox
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: stratabox-control
+  # Phase 1 safety lock (GAP-P0-01): IAM state is currently in-memory, so `maxReplicas`
+  # is pinned to 1 to prevent split-brain IAM tokens/quotas across multiple replicas.
+  # Phase 2 multi-active activation (after PostgreSQL HA IAM lands):
+  #   minReplicas: 3
+  #   maxReplicas: 12
+  minReplicas: 1
+  maxReplicas: 1
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 120

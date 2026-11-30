@@ -1,0 +1,50 @@
+# Production Bare-Metal MicroVM (Firecracker + Jailer) Edge Pool Overlay:
+# - High-density bare-metal KVM quotas (128 max MicroVMs, 192 GiB admission budget, pids_max 512).
+# - Mounts shared 3FS backing store (`/mnt/3fs/stratabox-layers`) paired with
+#   `--shared-3fs-dir=/mnt/3fs/stratabox-layers` (added via JSON patch in kustomization.yaml).
+# - Retains strict `--firecracker-jailer-mode=required` & `--firecracker-chroot-base=/var/lib/stratabox/store/jl`.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: stratabox-edge-microvm
+  namespace: stratabox-edge
+spec:
+  template:
+    spec:
+      containers:
+        - name: stratabox-edge
+          imagePullPolicy: Always
+          env:
+            - name: STRATABOX_MAX_SANDBOXES
+              value: "128"
+            - name: STRATABOX_MEMORY_MB
+              value: "196608"
+            - name: STRATABOX_CPU_CORES
+              value: "64"
+            - name: STRATABOX_PIDS_MAX
+              value: "512"
+          resources:
+            requests:
+              cpu: "4"
+              memory: 8Gi
+            limits:
+              cpu: "16"
+              memory: 32Gi
+          volumeMounts:
+            # Shared 3FS read/write layer catalog (`Shared3fsStorageProvider`).
+            - name: shared-3fs-layers
+              mountPath: /mnt/3fs/stratabox-layers
+              mountPropagation: HostToContainer
+        - name: edge-gateway
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+      volumes:
+        - name: shared-3fs-layers
+          hostPath:
+            path: /mnt/3fs/stratabox-layers
+            type: Directory

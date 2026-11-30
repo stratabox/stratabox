@@ -1,0 +1,95 @@
+# Production TLS 1.3 Ingress hostnames & cert-manager annotations.
+# Replace `stratabox.prod.internal` and `cert-manager.io/cluster-issuer` with your PKI values.
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stratabox-control-api
+  namespace: stratabox-control
+  annotations:
+    cert-manager.io/cluster-issuer: "internal-pki-issuer"
+spec:
+  tls:
+    - hosts:
+        - stratabox.prod.internal
+      secretName: stratabox-prod-tls
+  rules:
+    - host: stratabox.prod.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stratabox-control-layers-stream
+  namespace: stratabox-control
+  annotations:
+    cert-manager.io/cluster-issuer: "internal-pki-issuer"
+spec:
+  tls:
+    - hosts:
+        - stratabox.prod.internal
+      secretName: stratabox-prod-tls
+  rules:
+    - host: stratabox.prod.internal
+      http:
+        paths:
+          - path: /v1/layers/upload
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+          - path: /v1/layers/import_oci
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stratabox-control-fanout
+  namespace: stratabox-control
+  annotations:
+    cert-manager.io/cluster-issuer: "internal-pki-issuer"
+spec:
+  tls:
+    - hosts:
+        - stratabox.prod.internal
+      secretName: stratabox-prod-tls
+  rules:
+    - host: stratabox.prod.internal
+      http:
+        paths:
+          - path: /v1/sandboxes
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+          - path: /v1/layers
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+          - path: /v1/snapshots
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http

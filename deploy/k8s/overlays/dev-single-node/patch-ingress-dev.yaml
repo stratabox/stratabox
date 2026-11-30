@@ -1,0 +1,92 @@
+# Dev-single-node Ingress overrides:
+# - Uses `stratabox.local` hostname without requiring external TLS certificates.
+# - Drops `stratabox_fanout` limit_req zone requirement on dev clusters where the
+#   ingress-nginx controller ConfigMap has not been customized with `http-snippet`.
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stratabox-control-api
+  namespace: stratabox-control
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "false"
+spec:
+  tls: null
+  rules:
+    - host: stratabox.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stratabox-control-layers-stream
+  namespace: stratabox-control
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "false"
+spec:
+  tls: null
+  rules:
+    - host: stratabox.local
+      http:
+        paths:
+          - path: /v1/layers/upload
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+          - path: /v1/layers/import_oci
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stratabox-control-fanout
+  namespace: stratabox-control
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/configuration-snippet: null
+spec:
+  tls: null
+  rules:
+    - host: stratabox.local
+      http:
+        paths:
+          - path: /v1/sandboxes
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+          - path: /v1/layers
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+          - path: /v1/snapshots
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http

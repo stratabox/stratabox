@@ -1,0 +1,81 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: stratabox-control-netpol
+  namespace: stratabox-control
+  labels:
+    app.kubernetes.io/name: stratabox-control
+    app.kubernetes.io/component: control-plane
+    app.kubernetes.io/part-of: stratabox
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: stratabox-control
+      app.kubernetes.io/component: control-plane
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # 1. Allow HTTP API traffic from Nginx Ingress Controller namespace.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 18080
+    # 2. Allow Prometheus / kube-prometheus-stack scraping `/metrics` on :18080.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 18080
+    # 3. Allow `stratabox-edge` dynamic registration (`POST /v1/watcher/edges/register`).
+    # IMPORTANT: Edge DaemonSet pods run with `hostNetwork: true`, so traffic originating
+    # from Edge nodes arrives with the node's IP (not a `stratabox-edge` Pod CIDR IP).
+    # We allow both the `stratabox-edge` namespace selector AND private node CIDRs here;
+    # production overlays MUST tighten `ipBlock.cidr` to the exact Edge management subnet!
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              stratabox.io/plane: edge
+        - ipBlock:
+            cidr: 10.0.0.0/8
+        - ipBlock:
+            cidr: 172.16.0.0/12
+        - ipBlock:
+            cidr: 192.168.0.0/16
+      ports:
+        - protocol: TCP
+          port: 18080
+  egress:
+    # 1. CoreDNS resolution inside kube-system.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # 2. Control Plane -> Edge Gateway Sidecar (`:19080` Stage 1 / `:19443` Stage 2 mTLS).
+    # Because Edge runs with `hostNetwork: true`, Control Plane dials `http://<NODE_IP>:19080`.
+    # Production overlays tighten `ipBlock.cidr` to the dedicated Edge management VLAN.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              stratabox.io/plane: edge
+        - ipBlock:
+            cidr: 10.0.0.0/8
+        - ipBlock:
+            cidr: 172.16.0.0/12
+        - ipBlock:
+            cidr: 192.168.0.0/16
+      ports:
+        - protocol: TCP
+          port: 19080
+        - protocol: TCP
+          port: 19443

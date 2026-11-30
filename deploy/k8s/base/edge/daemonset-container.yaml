@@ -1,0 +1,398 @@
+# Dedicated Container / FnCall Edge Pool DaemonSet.
+#
+# Runs strictly on nodes labeled `stratabox.io/role=edge` and `stratabox.io/pool=container`
+# with taint `stratabox.io/edge=true:NoSchedule`.
+#
+# Key Production Safeguards:
+# - `updateStrategy.type: OnDelete`: Prevents Kubernetes from rolling-restarting Edge pods
+#   and sending SIGTERM to active long-lived sandboxes. Upgrade one node at a time via:
+#     kubectl cordon <node> -> wait drain -> kubectl delete pod <pod> -> kubectl uncordon <node>.
+# - `stratabox-edge` listens strictly on `127.0.0.1:19001` and advertises `--public-endpoint
+#   http://$(NODE_IP):19080` fronted by the in-Pod `edge-gateway` Nginx sidecar.
+# - `orphan-gc` sidecar replaces single-node K8s CronJob with per-node hostPID cleanup every 15m
+#   plus 30s Control Plane re-registration heartbeat (survives Control Plane restarts).
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: stratabox-edge-container
+  namespace: stratabox-edge
+  labels:
+    app.kubernetes.io/name: stratabox-edge
+    app.kubernetes.io/component: edge-runtime
+    app.kubernetes.io/part-of: stratabox
+    stratabox.io/pool: container
+spec:
+  # NEVER use RollingUpdate in production: SIGTERM destroys all active sandboxes on the node.
+  updateStrategy:
+    type: OnDelete
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stratabox-edge
+      app.kubernetes.io/component: edge-runtime
+      stratabox.io/pool: container
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: stratabox-edge
+        app.kubernetes.io/component: edge-runtime
+        app.kubernetes.io/part-of: stratabox
+        stratabox.io/pool: container
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "19080"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: stratabox-edge
+      automountServiceAccountToken: false
+      # Uncomment if GHCR package `ghcr.io/stratabox/stratabox-edge` is set to Private
+      # (create secret `ghcr-pull-secret` in namespace `stratabox-edge`):
+      # imagePullSecrets:
+      #   - name: ghcr-pull-secret
+      priorityClassName: system-node-critical
+      hostNetwork: true
+      hostPID: true
+      dnsPolicy: ClusterFirstWithHostNet
+      # Allow up to 1 hour for graceful preStop Cordon/Drain before SIGKILL.
+      terminationGracePeriodSeconds: 3600
+      nodeSelector:
+        kubernetes.io/os: linux
+        kubernetes.io/arch: amd64
+        stratabox.io/role: edge
+        stratabox.io/pool: container
+      tolerations:
+        - key: stratabox.io/edge
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      initContainers:
+        - name: preflight
+          image: ghcr.io/stratabox/stratabox-edge:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/bash
+            - /etc/stratabox/preflight.sh
+          env:
+            - name: STRATABOX_POOL_TYPE
+              value: "container"
+            - name: STRATABOX_WORK_DIR
+              value: "/var/lib/stratabox/runtime"
+            - name: STRATABOX_AGENT_BIN
+              value: "/usr/local/bin/stratabox-agent"
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: edge-config
+              mountPath: /etc/stratabox
+              readOnly: true
+            - name: stratabox-store
+              mountPath: /var/lib/stratabox/store
+            - name: stratabox-runtime
+              mountPath: /var/lib/stratabox/runtime
+              mountPropagation: Bidirectional
+            - name: host-cgroup
+              mountPath: /sys/fs/cgroup
+              mountPropagation: Bidirectional
+            - name: host-dev
+              mountPath: /dev
+            - name: host-modules
+              mountPath: /lib/modules
+              readOnly: true
+            - name: drain-state
+              mountPath: /var/run/stratabox-drain
+      containers:
+        # 1. Primary StrataBox Edge Daemon (`127.0.0.1:19001`, loopback-only)
+        # Uses `edge-entrypoint.sh` (from `Dockerfile.edge`), which wires hostPath Firecracker
+        # artifacts, enforces non-empty `--work-dir`, runs async Control Plane registration via
+        # `STRATABOX_CONTROL_REGISTER_URL`, and `exec`s `/usr/local/bin/stratabox` as PID 1.
+        - name: stratabox-edge
+          image: ghcr.io/stratabox/stratabox-edge:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - /usr/local/bin/edge-entrypoint.sh
+          # CLI flags defined in `crates/stratabox-daemon/src/ops_cli/`
+          # (`Cli::log_format`, `Commands::Edge`, `FirecrackerCliArgs`).
+          args:
+            - --log-format=$(STRATABOX_LOG_FORMAT)
+            - edge
+            - --edge-id=$(NODE_NAME)
+            - --listen=127.0.0.1:19001
+            - --public-endpoint=http://$(NODE_IP):19080
+            - --work-dir=/var/lib/stratabox/runtime
+            - --max-sandboxes=$(STRATABOX_MAX_SANDBOXES)
+            - --memory-mb=$(STRATABOX_MEMORY_MB)
+            - --cpu-cores=$(STRATABOX_CPU_CORES)
+            - --pids-max=$(STRATABOX_PIDS_MAX)
+            - --hardware-tag=cpu
+            - --agent-bin=/usr/local/bin/stratabox-agent
+            - --firecracker-jailer-mode=auto
+            - --ready-file=/var/run/stratabox-drain/edge-ready.json
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: STRATABOX_LOG_FORMAT
+              value: "json"
+            - name: RUST_LOG
+              value: "info,stratabox_edge=info,stratabox_sandbox=info,tower_http=info"
+            - name: STRATABOX_AGENT_BIN
+              value: "/usr/local/bin/stratabox-agent"
+            - name: STRATABOX_CONTROL_REGISTER_URL
+              value: "http://stratabox-control.stratabox-control.svc.cluster.local:18080/v1/watcher/edges/register"
+            # Disable duplicate re-register loop inside edge-entrypoint.sh; `orphan-gc` owns 30s re-registration.
+            - name: STRATABOX_CONTROL_REREGISTER_INTERVAL_SECS
+              value: "0"
+            - name: STRATABOX_MAX_SANDBOXES
+              value: "128"
+            - name: STRATABOX_MEMORY_MB
+              value: "65536"
+            - name: STRATABOX_CPU_CORES
+              value: "32"
+            - name: STRATABOX_PIDS_MAX
+              value: "256"
+            - name: STRATABOX_DRAIN_TIMEOUT_SECS
+              value: "3540"
+          securityContext:
+            privileged: true
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - /bin/bash
+                  - /etc/stratabox/edge-register.sh
+                  - --once
+            preStop:
+              exec:
+                command:
+                  - /bin/bash
+                  - /etc/stratabox/prestop-drain.sh
+          startupProbe:
+            httpGet:
+              host: 127.0.0.1
+              path: /healthz
+              port: 19001
+            initialDelaySeconds: 2
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              host: 127.0.0.1
+              path: /healthz
+              port: 19001
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              host: 127.0.0.1
+              path: /healthz
+              port: 19001
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "2"
+              memory: 4Gi
+            limits:
+              cpu: "8"
+              memory: 16Gi
+          volumeMounts:
+            - name: edge-config
+              mountPath: /etc/stratabox
+              readOnly: true
+            - name: stratabox-store
+              mountPath: /var/lib/stratabox/store
+            - name: stratabox-runtime
+              mountPath: /var/lib/stratabox/runtime
+              mountPropagation: Bidirectional
+            - name: host-cgroup
+              mountPath: /sys/fs/cgroup
+              mountPropagation: Bidirectional
+            - name: host-bpf
+              mountPath: /sys/fs/bpf
+            - name: host-dev
+              mountPath: /dev
+            - name: host-modules
+              mountPath: /lib/modules
+              readOnly: true
+            - name: host-var-tmp
+              mountPath: /var/tmp
+              mountPropagation: Bidirectional
+            - name: host-tmp
+              mountPath: /tmp
+              mountPropagation: Bidirectional
+            - name: drain-state
+              mountPath: /var/run/stratabox-drain
+
+        # 2. Edge Gateway Sidecar (Nginx `:19080` -> `127.0.0.1:19001`, 503 Cordon/Drain gate)
+        - name: edge-gateway
+          image: nginx:1.27-alpine
+          imagePullPolicy: IfNotPresent
+          command:
+            - nginx
+            - -e
+            - /dev/stderr
+            - -c
+            - /etc/stratabox/nginx.conf
+            - -g
+            - "daemon off;"
+          ports:
+            - name: edge-gw
+              containerPort: 19080
+              hostPort: 19080
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - /etc/stratabox/gateway-prestop.sh
+          readinessProbe:
+            httpGet:
+              host: 127.0.0.1
+              path: /healthz
+              port: 19080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              host: 127.0.0.1
+              path: /healthz
+              port: 19080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: edge-config
+              mountPath: /etc/stratabox
+              readOnly: true
+            - name: drain-state
+              mountPath: /var/run/stratabox-drain
+            - name: nginx-tmp
+              mountPath: /tmp
+
+        # 3. Node-Local Zero-False-Positive Orphan GC & Re-Registration Sidecar (every 15m / 30s)
+        - name: orphan-gc
+          image: ghcr.io/stratabox/stratabox-edge:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/bash
+            - /etc/stratabox/orphan-gc-loop.sh
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: STRATABOX_CONTROL_REGISTER_URL
+              value: "http://stratabox-control.stratabox-control.svc.cluster.local:18080/v1/watcher/edges/register"
+            - name: STRATABOX_WORK_DIR
+              value: "/var/lib/stratabox/runtime"
+            - name: STRATABOX_FIRECRACKER_CHROOT_BASE
+              value: "/var/tmp/stratabox-jailer"
+            - name: STRATABOX_REGISTER_INTERVAL_SECS
+              value: "30"
+            - name: STRATABOX_ORPHAN_GC_INTERVAL_SECS
+              value: "900"
+            - name: STRATABOX_ORPHAN_GC_MODE
+              value: "apply"
+            - name: STRATABOX_ORPHAN_GC_GRACE_MINS
+              value: "15"
+          securityContext:
+            privileged: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: edge-config
+              mountPath: /etc/stratabox
+              readOnly: true
+            - name: stratabox-store
+              mountPath: /var/lib/stratabox/store
+            - name: stratabox-runtime
+              mountPath: /var/lib/stratabox/runtime
+            - name: host-cgroup
+              mountPath: /sys/fs/cgroup
+            - name: host-var-tmp
+              mountPath: /var/tmp
+            - name: host-tmp
+              mountPath: /tmp
+            - name: drain-state
+              mountPath: /var/run/stratabox-drain
+      volumes:
+        - name: edge-config
+          configMap:
+            name: stratabox-edge-config
+            defaultMode: 0755
+        - name: stratabox-store
+          hostPath:
+            path: /var/lib/stratabox/store
+            type: DirectoryOrCreate
+        - name: stratabox-runtime
+          hostPath:
+            path: /var/lib/stratabox/runtime
+            type: DirectoryOrCreate
+        - name: host-cgroup
+          hostPath:
+            path: /sys/fs/cgroup
+            type: Directory
+        - name: host-bpf
+          hostPath:
+            path: /sys/fs/bpf
+            type: DirectoryOrCreate
+        - name: host-dev
+          hostPath:
+            path: /dev
+            type: Directory
+        - name: host-modules
+          hostPath:
+            path: /lib/modules
+            type: Directory
+        - name: host-var-tmp
+          hostPath:
+            path: /var/tmp
+            type: DirectoryOrCreate
+        - name: host-tmp
+          hostPath:
+            path: /tmp
+            type: DirectoryOrCreate
+        - name: drain-state
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: nginx-tmp
+          emptyDir:
+            sizeLimit: 64Mi

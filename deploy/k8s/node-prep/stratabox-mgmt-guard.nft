@@ -1,0 +1,52 @@
+#!/usr/sbin/nft -f
+# /etc/nftables.d/stratabox-mgmt-guard.nft
+# StrataBox Edge Management-Plane Ingress Guard Table
+#
+# Table Isolation Contract:
+#   - Uses dedicated table `inet stratabox_mgmt_guard` at hook `priority 0`, strictly
+#     independent from `table inet stratabox_host_guard` (`stratabox-host-guard.nft`,
+#     priority -30), `table ip stratabox_nat` (-20), and `table inet stratabox_vm_*` (-10).
+#   - Idempotent reload via `flush table inet stratabox_mgmt_guard` never affects other tables.
+#
+# Protects Edge daemon & sidecar control ports:
+#   - TCP 19001 (plaintext stratabox-edge): strictly loopback-only (`lo`)
+#   - TCP 19080 (in-Pod Nginx drain/proxy sidecar): loopback + trusted Control Plane & Prometheus CIDRs
+#   - TCP 19443 (Phase 2 native Rustls mTLS): loopback + trusted Control Plane DMZ CIDRs
+
+table inet stratabox_mgmt_guard
+flush table inet stratabox_mgmt_guard
+
+table inet stratabox_mgmt_guard {
+    # Tighten these elements in production to your exact:
+    #   - Kubernetes Control Plane Pod CIDR / Node management VLAN
+    #   - WireGuard / IPsec tunnel CIDR (e.g. 10.99.0.0/24)
+    #   - Prometheus scraper Pod/Node CIDR (for :19080/metrics)
+    set allowed_control_cidrs_v4 {
+        type ipv4_addr
+        flags interval
+        auto-merge
+        elements = {
+            10.20.0.0/24,    # Control Plane DMZ / Management VLAN
+            10.99.0.0/24,    # WireGuard / IPsec management tunnel CIDR
+            10.244.0.0/16    # Example K8s cluster Pod CIDR (narrow to control-plane + monitoring)
+        }
+    }
+
+    chain input {
+        type filter hook input priority 0; policy accept;
+
+        # 1. Plaintext Edge daemon port (19001): NEVER expose off loopback
+        iifname != "lo" tcp dport 19001 counter drop
+
+        # 2. Edge Sidecar gateway & metrics port (19080): allow loopback and trusted control/monitoring CIDRs only
+        #    (For dedicated bare-metal WireGuard deployments without K8s CNI, also enforce `iifname != "wg0"`)
+        iifname "lo" tcp dport 19080 accept
+        ip saddr @allowed_control_cidrs_v4 tcp dport 19080 accept
+        tcp dport 19080 counter drop
+
+        # 3. Phase 2 native Rustls mTLS port (19443): allow loopback and trusted Control Plane DMZ only
+        iifname "lo" tcp dport 19443 accept
+        ip saddr @allowed_control_cidrs_v4 tcp dport 19443 accept
+        tcp dport 19443 counter drop
+    }
+}

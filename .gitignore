@@ -1,0 +1,29 @@
+# Rust / Cargo build outputs
+/target/
+
+# Runtime state, images & sockets
+/var/
+/run/
+*.erofs
+*.blob
+*.sock
+*.pid
+
+# Python virtualenvs, caches & packaging artifacts
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+*.egg-info/
+/build/
+/dist/
+integrations/**/build/
+integrations/**/dist/
+
+# Local scratch & editor files
+/*.pdf
+*.swp
+.DS_Store

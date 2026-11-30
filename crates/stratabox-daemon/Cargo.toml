@@ -1,0 +1,47 @@
+[package]
+name = "stratabox-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Unified StrataBox daemon CLI wiring control-plane services and node-local edge runtimes"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "stratabox-daemon"
+path = "src/main.rs"
+
+[[bin]]
+name = "stratabox"
+path = "src/cli_main.rs"
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+clap.workspace = true
+nix.workspace = true
+parking_lot.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+stratabox-control.workspace = true
+stratabox-edge.workspace = true
+stratabox-proto.workspace = true
+stratabox-sandbox.workspace = true
+stratabox-storage.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tempfile.workspace = true

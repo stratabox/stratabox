@@ -1,0 +1,36 @@
+# StrataBox Kubernetes Namespaces with Pod Security Admission (PSA) isolation.
+#
+# Architectural separation:
+# - `stratabox-control`: Stateless Rust HTTP control plane (IAM + Watcher + Placement + ApiServer).
+#   Runs completely unprivileged under PSA `restricted` (UID 10001, readOnlyRootFilesystem, drop ALL).
+# - `stratabox-edge`: Node-local sandbox runtime DaemonSets (EROFS, OverlayFS, cgroup v2, eBPF,
+#   nftables, KVM/Firecracker Jailer). Runs ONLY on dedicated tainted bare-metal/KVM nodes under
+#   PSA `privileged`.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: stratabox-control
+  labels:
+    app.kubernetes.io/part-of: stratabox
+    stratabox.io/plane: control
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: stratabox-edge
+  labels:
+    app.kubernetes.io/part-of: stratabox
+    stratabox.io/plane: edge
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/audit-version: latest
+    pod-security.kubernetes.io/warn: privileged
+    pod-security.kubernetes.io/warn-version: latest

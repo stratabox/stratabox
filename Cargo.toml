@@ -1,0 +1,107 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/stratabox-proto",
+    "crates/stratabox-agent",
+    "crates/stratabox-storage",
+    "crates/stratabox-sandbox",
+    "crates/stratabox-edge",
+    "crates/stratabox-control",
+    "crates/stratabox-daemon",
+]
+
+[workspace.package]
+version = "0.1.1"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+authors = ["veralbor <openstrata@gmail.com>"]
+repository = "https://github.com/stratabox/stratabox"
+homepage = "https://stratabox.github.io/"
+readme = "README.md"
+keywords = ["sandbox", "virtualization", "firecracker", "erofs", "containers"]
+categories = ["virtualization", "os::linux-apis"]
+
+[workspace.lints.rust]
+non_ascii_idents = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+[workspace.lints.cargo]
+unused_dependencies = "warn"
+
+[workspace.dependencies]
+# Internal shared protocol & trait contract crate
+stratabox-proto = { path = "crates/stratabox-proto" }
+stratabox-storage = { path = "crates/stratabox-storage" }
+stratabox-sandbox = { path = "crates/stratabox-sandbox" }
+stratabox-edge = { path = "crates/stratabox-edge" }
+stratabox-control = { path = "crates/stratabox-control" }
+
+# Async runtime & streaming utilities
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["codec", "io"] }
+futures = "0.3"
+async-trait = "0.1"
+
+# HTTP / REST / WebSocket stack
+axum = { version = "0.8", features = ["ws", "macros", "json"] }
+tower = { version = "0.5", features = ["util", "timeout", "limit"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "timeout", "limit"] }
+http-body-util = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "gzip"] }
+
+# Serialization & binary encoding
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+# Error handling, CLI & observability
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+clap = { version = "4", features = ["derive", "env"] }
+
+# Linux kernel / syscall primitives
+nix = { version = "0.29", features = [
+    "fs",
+    "mount",
+    "sched",
+    "process",
+    "signal",
+    "socket",
+    "user",
+    "uio",
+    "poll",
+    "ioctl",
+    "term",
+    "hostname",
+    "resource",
+    "dir",
+    "feature",
+    "mman",
+    "time",
+    "net",
+    "event",
+] }
+libc = "0.2"
+
+# Crypto, IDs, concurrency & data structures
+sha2 = "0.10"
+hex = "0.4"
+uuid = { version = "1", features = ["v4", "serde", "fast-rng"] }
+dashmap = "6"
+parking_lot = "0.12"
+rand = "0.8"
+
+# Filesystem, archive & compression utilities
+tempfile = "3"
+tar = "0.4"
+flate2 = "1"
+zstd = "0.13"
+walkdir = "2"
+regex = "1"

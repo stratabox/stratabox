@@ -1,0 +1,32 @@
+# StrataBox Docker build context exclusions
+# Keeps `docker build -f deploy/docker/Dockerfile.{control,edge} .` fast and reproducible.
+
+/target/
+/.git/
+/.github/
+/.venv/
+/var/
+/run/
+/dist/
+/build/
+/docs/
+/examples/
+/integrations/
+/tests/
+
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+*.egg-info/
+
+*.erofs
+*.blob
+*.sock
+*.pid
+*.pdf
+*.html
+*.swp
+.DS_Store

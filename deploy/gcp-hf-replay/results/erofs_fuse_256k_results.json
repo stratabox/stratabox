@@ -1,0 +1,451 @@
+{
+  "benchmark": "erofs_fuse_256k_sparse_paging",
+  "chunk_size_bytes": 262144,
+  "kernel_release": "7.0.0-1018-gcp",
+  "images_measured": 6,
+  "mean_cold_blob_sparse_chunk_ratio_pct": 3.118,
+  "mean_cold_total_erofs_sparse_read_pct": 3.419,
+  "mean_cold_vs_logical_rootfs_read_pct": 2.882,
+  "all_stat_walks_zero_data_chunks": true,
+  "all_warm_l2_replays_zero_remote_chunks": true,
+  "per_image": [
+    {
+      "slug": "base_b2-swegym-sweb.eval.x86_64.conan-io_s_conan-13403_49d1514e",
+      "base_layer_id": "base/b2-swegym-sweb.eval.x86_64.conan-io_s_conan-13403:49d1514e-mdev",
+      "segments": 1,
+      "meta_erofs_bytes": 6709248,
+      "data_blob_bytes": 2358587392,
+      "total_erofs_bytes": 2365296640,
+      "tree_summary": {
+        "regular_files": 57616,
+        "directories": 7359,
+        "symlinks": 8965,
+        "logical_file_bytes": 2885341439
+      },
+      "meta_prefetch_ms": 15.24,
+      "erofs_mount_ms": 0.2,
+      "full_tree_stat_walk_ms": 1154.31,
+      "stat_only_remote_chunks_fetched": 0,
+      "total_256k_chunks": 8998,
+      "cold_unique_256k_chunks_touched": 214,
+      "cold_remote_chunks_fetched": 214,
+      "cold_remote_data_bytes_fetched": 56098816,
+      "cold_total_network_bytes_with_meta": 62808064,
+      "cold_blob_sparse_chunk_ratio_pct": 2.378,
+      "cold_total_erofs_sparse_read_pct": 2.655,
+      "cold_vs_logical_rootfs_read_pct": 2.177,
+      "cold_replay_ms": 948.85,
+      "warm_l2_replay_ms": 983.9,
+      "warm_l2_additional_remote_chunks": 0,
+      "warm_l2_cache_hits_delta": 910,
+      "commands_executed": 25,
+      "command_samples": [
+        {
+          "cmd": "if [ -d '/workspace/conan-io__conan__2.1' ]; then find '/workspace/conan-io__conan__2.1' -maxdepth 2 -not -path '*/.*' | head -n 120; else h",
+          "exit_code": 0,
+          "stdout_bytes": 32
+        },
+        {
+          "cmd": "if [ -d '/workspace/conan-io__conan__2.1/conans' ]; then find '/workspace/conan-io__conan__2.1/conans' -maxdepth 2 -not -path '*/.*' | head ",
+          "exit_code": 0,
+          "stdout_bytes": 5197
+        },
+        {
+          "cmd": "if [ -d '/workspace/conan-io__conan__2.1/conans/client' ]; then find '/workspace/conan-io__conan__2.1/conans/client' -maxdepth 2 -not -path ",
+          "exit_code": 0,
+          "stdout_bytes": 4255
+        },
+        {
+          "cmd": "if [ -d '/workspace/conan-io__conan__2.1/conans/client/conanfile' ]; then find '/workspace/conan-io__conan__2.1/conans/client/conanfile' -ma",
+          "exit_code": 0,
+          "stdout_bytes": 325
+        },
+        {
+          "cmd": "if [ -d '/workspace/conan-io__conan__2.1/conans/client/conanfile/build.py' ]; then find '/workspace/conan-io__conan__2.1/conans/client/conan",
+          "exit_code": 0,
+          "stdout_bytes": 715
+        },
+        {
+          "cmd": "if [ -d '/workspace/conan-io__conan__2.1/conans/client/conanfile/configure.py' ]; then find '/workspace/conan-io__conan__2.1/conans/client/c",
+          "exit_code": 0,
+          "stdout_bytes": 2208
+        },
+        {
+          "cmd": "if [ -d '/workspace/conan-io__conan__2.1/conans/client/conanfile/package.py' ]; then find '/workspace/conan-io__conan__2.1/conans/client/con",
+          "exit_code": 0,
+          "stdout_bytes": 2143
+        },
+        {
+          "cmd": "if [ -d '/workspace/conan-io__conan__2.1/conans/client/conanfile/__init__.py' ]; then find '/workspace/conan-io__conan__2.1/conans/client/co",
+          "exit_code": 0,
+          "stdout_bytes": 0
+        }
+      ]
+    },
+    {
+      "slug": "base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-5417_6e8d4503",
+      "base_layer_id": "base/b2-swegym-sweb.eval.x86_64.getmoto_s_moto-5417:6e8d4503-mdev",
+      "segments": 1,
+      "meta_erofs_bytes": 8278016,
+      "data_blob_bytes": 2605010944,
+      "total_erofs_bytes": 2613288960,
+      "tree_summary": {
+        "regular_files": 70725,
+        "directories": 10667,
+        "symlinks": 8820,
+        "logical_file_bytes": 3142146402
+      },
+      "meta_prefetch_ms": 15.52,
+      "erofs_mount_ms": 0.15,
+      "full_tree_stat_walk_ms": 1450.19,
+      "stat_only_remote_chunks_fetched": 0,
+      "total_256k_chunks": 9938,
+      "cold_unique_256k_chunks_touched": 303,
+      "cold_remote_chunks_fetched": 303,
+      "cold_remote_data_bytes_fetched": 79429632,
+      "cold_total_network_bytes_with_meta": 87707648,
+      "cold_blob_sparse_chunk_ratio_pct": 3.049,
+      "cold_total_erofs_sparse_read_pct": 3.356,
+      "cold_vs_logical_rootfs_read_pct": 2.791,
+      "cold_replay_ms": 1365.35,
+      "warm_l2_replay_ms": 1356.69,
+      "warm_l2_additional_remote_chunks": 0,
+      "warm_l2_cache_hits_delta": 1130,
+      "commands_executed": 22,
+      "command_samples": [
+        {
+          "cmd": "nl -ba -- '/workspace/getmoto__moto__4.0' | sed -n '1,20p'",
+          "exit_code": 0,
+          "stdout_bytes": 0
+        },
+        {
+          "cmd": "if [ -d '/workspace/getmoto__moto__4.0' ]; then find '/workspace/getmoto__moto__4.0' -maxdepth 2 -not -path '*/.*' | head -n 120; else head ",
+          "exit_code": 0,
+          "stdout_bytes": 30
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/getmoto__moto__4.0/moto' | sed -n '1,20p'",
+          "exit_code": 0,
+          "stdout_bytes": 0
+        },
+        {
+          "cmd": "if [ -d '/workspace/getmoto__moto__4.0/moto' ]; then find '/workspace/getmoto__moto__4.0/moto' -maxdepth 2 -not -path '*/.*' | head -n 120; ",
+          "exit_code": 0,
+          "stdout_bytes": 6571
+        },
+        {
+          "cmd": "grep -n 'def create_multipart_upload' /workspace/getmoto__moto__4.0/moto/s3/*",
+          "exit_code": 0,
+          "stdout_bytes": 86
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/getmoto__moto__4.0/moto/s3/models.py' | sed -n '1953,1973p'",
+          "exit_code": 0,
+          "stdout_bytes": 597
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/getmoto__moto__4.0/moto/s3/models.py' | sed -n '1974,1994p'",
+          "exit_code": 0,
+          "stdout_bytes": 956
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/getmoto__moto__4.0/moto/s3/models.py' | sed -n '1960,1964p'",
+          "exit_code": 0,
+          "stdout_bytes": 134
+        }
+      ]
+    },
+    {
+      "slug": "base_b2-swegym-sweb.eval.x86_64.getmoto_s_moto-6470_6f3eb4d4",
+      "base_layer_id": "base/b2-swegym-sweb.eval.x86_64.getmoto_s_moto-6470:6f3eb4d4-mdev",
+      "segments": 2,
+      "meta_erofs_bytes": 8540160,
+      "data_blob_bytes": 2688339968,
+      "total_erofs_bytes": 2696880128,
+      "tree_summary": {
+        "regular_files": 72790,
+        "directories": 11107,
+        "symlinks": 8958,
+        "logical_file_bytes": 3215729385
+      },
+      "meta_prefetch_ms": 17.98,
+      "erofs_mount_ms": 0.3,
+      "full_tree_stat_walk_ms": 1482.66,
+      "stat_only_remote_chunks_fetched": 0,
+      "total_256k_chunks": 10256,
+      "cold_unique_256k_chunks_touched": 462,
+      "cold_remote_chunks_fetched": 462,
+      "cold_remote_data_bytes_fetched": 121110528,
+      "cold_total_network_bytes_with_meta": 129650688,
+      "cold_blob_sparse_chunk_ratio_pct": 4.505,
+      "cold_total_erofs_sparse_read_pct": 4.807,
+      "cold_vs_logical_rootfs_read_pct": 4.032,
+      "cold_replay_ms": 1396.48,
+      "warm_l2_replay_ms": 1470.9,
+      "warm_l2_additional_remote_chunks": 0,
+      "warm_l2_cache_hits_delta": 2506,
+      "commands_executed": 25,
+      "command_samples": [
+        {
+          "cmd": "nl -ba -- '/workspace/getmoto__moto__4.1' | sed -n '1,20p'",
+          "exit_code": 0,
+          "stdout_bytes": 0
+        },
+        {
+          "cmd": "if [ -d '/workspace/getmoto__moto__4.1' ]; then find '/workspace/getmoto__moto__4.1' -maxdepth 2 -not -path '*/.*' | head -n 120; else head ",
+          "exit_code": 0,
+          "stdout_bytes": 30
+        },
+        {
+          "cmd": "if [ -d '/workspace/getmoto__moto__4.1/moto' ]; then find '/workspace/getmoto__moto__4.1/moto' -maxdepth 2 -not -path '*/.*' | head -n 120; ",
+          "exit_code": 0,
+          "stdout_bytes": 6492
+        },
+        {
+          "cmd": "grep -r 'create_compute_environment' /workspace/getmoto__moto__4.1/moto",
+          "exit_code": 0,
+          "stdout_bytes": 309
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/getmoto__moto__4.1/moto/batch/models.py' | sed -n '1,40p'",
+          "exit_code": 0,
+          "stdout_bytes": 1806
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/getmoto__moto__4.1/moto/batch/responses.py' | sed -n '1,40p'",
+          "exit_code": 0,
+          "stdout_bytes": 1606
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/getmoto__moto__4.1/moto/batch/models.py' | sed -n '1,40p'",
+          "exit_code": 0,
+          "stdout_bytes": 1806
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/getmoto__moto__4.1/moto/batch/responses.py' | sed -n '1,40p'",
+          "exit_code": 0,
+          "stdout_bytes": 1606
+        }
+      ]
+    },
+    {
+      "slug": "base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydantic-5662_5e487599",
+      "base_layer_id": "base/b2-swegym-sweb.eval.x86_64.pydantic_s_pydantic-5662:5e487599-mdev",
+      "segments": 2,
+      "meta_erofs_bytes": 10297344,
+      "data_blob_bytes": 2993377280,
+      "total_erofs_bytes": 3003674624,
+      "tree_summary": {
+        "regular_files": 89246,
+        "directories": 13183,
+        "symlinks": 9044,
+        "logical_file_bytes": 3460224384
+      },
+      "meta_prefetch_ms": 18.35,
+      "erofs_mount_ms": 0.31,
+      "full_tree_stat_walk_ms": 1794.43,
+      "stat_only_remote_chunks_fetched": 0,
+      "total_256k_chunks": 11420,
+      "cold_unique_256k_chunks_touched": 303,
+      "cold_remote_chunks_fetched": 303,
+      "cold_remote_data_bytes_fetched": 79429632,
+      "cold_total_network_bytes_with_meta": 89726976,
+      "cold_blob_sparse_chunk_ratio_pct": 2.653,
+      "cold_total_erofs_sparse_read_pct": 2.987,
+      "cold_vs_logical_rootfs_read_pct": 2.593,
+      "cold_replay_ms": 1593.29,
+      "warm_l2_replay_ms": 1657.61,
+      "warm_l2_additional_remote_chunks": 0,
+      "warm_l2_cache_hits_delta": 1360,
+      "commands_executed": 25,
+      "command_samples": [
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.03' | sed -n '1,20p'",
+          "exit_code": 0,
+          "stdout_bytes": 0
+        },
+        {
+          "cmd": "if [ -d '/workspace/pydantic__pydantic__2.03' ]; then find '/workspace/pydantic__pydantic__2.03' -maxdepth 2 -not -path '*/.*' | head -n 120",
+          "exit_code": 0,
+          "stdout_bytes": 36
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.03/pydantic' | sed -n '1,20p'",
+          "exit_code": 0,
+          "stdout_bytes": 0
+        },
+        {
+          "cmd": "if [ -d '/workspace/pydantic__pydantic__2.03/pydantic' ]; then find '/workspace/pydantic__pydantic__2.03/pydantic' -maxdepth 2 -not -path '*",
+          "exit_code": 0,
+          "stdout_bytes": 4116
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.03/pydantic/main.py' | sed -n '1,20p'",
+          "exit_code": 0,
+          "stdout_bytes": 620
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.03/pydantic/main.py' | sed -n '1,20p'",
+          "exit_code": 0,
+          "stdout_bytes": 620
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.03/pydantic/main.py' | sed -n '21,40p'",
+          "exit_code": 0,
+          "stdout_bytes": 764
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.03/pydantic/main.py' | sed -n '41,60p'",
+          "exit_code": 0,
+          "stdout_bytes": 1060
+        }
+      ]
+    },
+    {
+      "slug": "base_b2-swegym-sweb.eval.x86_64.pydantic_s_pydantic-8525_fff2cf3f",
+      "base_layer_id": "base/b2-swegym-sweb.eval.x86_64.pydantic_s_pydantic-8525:fff2cf3f-mdev",
+      "segments": 2,
+      "meta_erofs_bytes": 10326016,
+      "data_blob_bytes": 3079938048,
+      "total_erofs_bytes": 3090264064,
+      "tree_summary": {
+        "regular_files": 91437,
+        "directories": 11676,
+        "symlinks": 9044,
+        "logical_file_bytes": 3552492018
+      },
+      "meta_prefetch_ms": 21.55,
+      "erofs_mount_ms": 0.33,
+      "full_tree_stat_walk_ms": 1810.04,
+      "stat_only_remote_chunks_fetched": 0,
+      "total_256k_chunks": 11750,
+      "cold_unique_256k_chunks_touched": 404,
+      "cold_remote_chunks_fetched": 404,
+      "cold_remote_data_bytes_fetched": 105906176,
+      "cold_total_network_bytes_with_meta": 116232192,
+      "cold_blob_sparse_chunk_ratio_pct": 3.438,
+      "cold_total_erofs_sparse_read_pct": 3.761,
+      "cold_vs_logical_rootfs_read_pct": 3.272,
+      "cold_replay_ms": 2251.6,
+      "warm_l2_replay_ms": 2394.48,
+      "warm_l2_additional_remote_chunks": 0,
+      "warm_l2_cache_hits_delta": 2140,
+      "commands_executed": 25,
+      "command_samples": [
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.6' | sed -n '1,20p'",
+          "exit_code": 0,
+          "stdout_bytes": 0
+        },
+        {
+          "cmd": "if [ -d '/workspace/pydantic__pydantic__2.6' ]; then find '/workspace/pydantic__pydantic__2.6' -maxdepth 2 -not -path '*/.*' | head -n 120; ",
+          "exit_code": 0,
+          "stdout_bytes": 35
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.6/pydantic' | sed -n '1,20p'",
+          "exit_code": 0,
+          "stdout_bytes": 0
+        },
+        {
+          "cmd": "if [ -d '/workspace/pydantic__pydantic__2.6/pydantic' ]; then find '/workspace/pydantic__pydantic__2.6/pydantic' -maxdepth 2 -not -path '*/.",
+          "exit_code": 0,
+          "stdout_bytes": 6456
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.6/pydantic/main.py' | sed -n '1,20p'",
+          "exit_code": 0,
+          "stdout_bytes": 538
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.6/pydantic/main.py' | sed -n '1,40p'",
+          "exit_code": 0,
+          "stdout_bytes": 1378
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.6/pydantic/main.py' | sed -n '41,80p'",
+          "exit_code": 0,
+          "stdout_bytes": 2558
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/pydantic__pydantic__2.6/pydantic/main.py' | sed -n '81,120p'",
+          "exit_code": 0,
+          "stdout_bytes": 2317
+        }
+      ]
+    },
+    {
+      "slug": "base_b2-swegym-sweb.eval.x86_64.python_s_mypy-5617_4308ad63",
+      "base_layer_id": "base/b2-swegym-sweb.eval.x86_64.python_s_mypy-5617:4308ad63-mdev",
+      "segments": 1,
+      "meta_erofs_bytes": 6447104,
+      "data_blob_bytes": 2343628800,
+      "total_erofs_bytes": 2350075904,
+      "tree_summary": {
+        "regular_files": 55210,
+        "directories": 7253,
+        "symlinks": 8939,
+        "logical_file_bytes": 2857037082
+      },
+      "meta_prefetch_ms": 11.96,
+      "erofs_mount_ms": 0.18,
+      "full_tree_stat_walk_ms": 1115.47,
+      "stat_only_remote_chunks_fetched": 0,
+      "total_256k_chunks": 8941,
+      "cold_unique_256k_chunks_touched": 240,
+      "cold_remote_chunks_fetched": 240,
+      "cold_remote_data_bytes_fetched": 62914560,
+      "cold_total_network_bytes_with_meta": 69361664,
+      "cold_blob_sparse_chunk_ratio_pct": 2.684,
+      "cold_total_erofs_sparse_read_pct": 2.951,
+      "cold_vs_logical_rootfs_read_pct": 2.428,
+      "cold_replay_ms": 1097.2,
+      "warm_l2_replay_ms": 1157.68,
+      "warm_l2_additional_remote_chunks": 0,
+      "warm_l2_cache_hits_delta": 1022,
+      "commands_executed": 25,
+      "command_samples": [
+        {
+          "cmd": "if [ -d '/workspace/python__mypy__0.800' ]; then find '/workspace/python__mypy__0.800' -maxdepth 2 -not -path '*/.*' | head -n 120; else hea",
+          "exit_code": 0,
+          "stdout_bytes": 31
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/python__mypy__0.800/mypy/semanal.py' | sed -n '1920,1940p'",
+          "exit_code": 0,
+          "stdout_bytes": 1230
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/python__mypy__0.800/mypy/semanal.py' | sed -n '1940,1960p'",
+          "exit_code": 0,
+          "stdout_bytes": 1061
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/python__mypy__0.800/mypy/semanal.py' | sed -n '1960,1980p'",
+          "exit_code": 0,
+          "stdout_bytes": 967
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/python__mypy__0.800/mypy/semanal.py' | sed -n '1980,2000p'",
+          "exit_code": 0,
+          "stdout_bytes": 941
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/python__mypy__0.800/mypy/semanal.py' | sed -n '2000,2020p'",
+          "exit_code": 0,
+          "stdout_bytes": 916
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/python__mypy__0.800/mypy/semanal.py' | sed -n '2020,2040p'",
+          "exit_code": 0,
+          "stdout_bytes": 992
+        },
+        {
+          "cmd": "nl -ba -- '/workspace/python__mypy__0.800/mypy/semanal.py' | sed -n '2040,2060p'",
+          "exit_code": 0,
+          "stdout_bytes": 1223
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,359 @@
+# StrataBox Production Prometheus Alerting Rules (P0 / P1 / P2).
+#
+# STRICT SOURCE-CODE VERIFICATION:
+# Every `stratabox_control_*`, `stratabox_edge_*`, and `stratabox_storage_*` metric name
+# and label below aligns with:
+#   - `crates/stratabox-control/src/metrics.rs`
+#   - `crates/stratabox-edge/src/metrics.rs::render_prometheus_metrics`
+#   - `crates/stratabox-proto/src/routes.rs`
+# Host-level alerts reference standard `node_exporter` metrics and Prometheus `up`.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: stratabox-alerts
+  namespace: stratabox-control
+  labels:
+    app.kubernetes.io/name: stratabox
+    app.kubernetes.io/component: monitoring
+    app.kubernetes.io/part-of: stratabox
+    release: kube-prometheus-stack
+spec:
+  groups:
+    # ==========================================================================
+    # Group 1: P0 (Critical — Immediate On-Call Page)
+    # ==========================================================================
+    - name: stratabox.p0.critical
+      interval: 15s
+      rules:
+        - alert: StrataBoxControlPlaneDown
+          expr: |
+            absent(up{job="stratabox-control"} == 1)
+            or up{job="stratabox-control"} == 0
+          for: 30s
+          labels:
+            severity: P0
+            component: control-plane
+          annotations:
+            summary: "StrataBox Control Plane target {{ $labels.instance }} is DOWN"
+            description: "Control Plane Prometheus scrape target has been down or absent for 30s."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-5"
+
+        - alert: StrataBoxFleetHealthyEdgesCriticallyLow
+          expr: |
+            (
+              sum(stratabox_control_fleet_edges{healthy="true"})
+              / clamp_min(sum(stratabox_control_fleet_edges), 1)
+            ) < 0.70
+            or sum(stratabox_control_fleet_edges{healthy="true"}) == 0
+          for: 1m
+          labels:
+            severity: P0
+            component: edge-fleet
+          annotations:
+            summary: "StrataBox healthy Edge node ratio dropped below 70% (or zero)"
+            description: "Healthy Edge ratio is {{ $value | humanizePercentage }}; mass 503 placement failures are imminent."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-5"
+
+        - alert: StrataBoxCreate503ExhaustedSpike
+          expr: |
+            (
+              sum(rate(stratabox_control_http_requests_total{route="/v1/sandboxes",method="POST",status="503"}[5m]))
+              / clamp_min(sum(rate(stratabox_control_http_requests_total{route="/v1/sandboxes",method="POST"}[5m])), 0.1)
+            ) > 0.05
+          for: 2m
+          labels:
+            severity: P0
+            component: placement
+          annotations:
+            summary: "POST /v1/sandboxes 503 RESOURCE_EXHAUSTED ratio exceeds 5%"
+            description: "Control Plane exhausted placement retries and returned HTTP 503 for {{ $value | humanizePercentage }} of sandbox creates."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-1"
+
+        - alert: StrataBoxControl502SandboxFailedRatioHigh
+          expr: |
+            (
+              sum(rate(stratabox_control_http_requests_total{route=~"/v1/sandboxes/.*",status="502"}[5m]))
+              / clamp_min(sum(rate(stratabox_control_http_requests_total{route=~"/v1/sandboxes/.*"}[5m])), 1)
+            ) > 0.02
+          for: 2m
+          labels:
+            severity: P0
+            component: edge-runtime
+          annotations:
+            summary: "Control Plane sandbox data-plane HTTP 502 ratio exceeds 2%"
+            description: "{{ $value | humanizePercentage }} of sandbox data-plane requests returned 502 SANDBOX_FAILED."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-2"
+
+        - alert: StrataBoxPlacementFailuresBurst
+          expr: |
+            sum by (reason) (rate(stratabox_control_placement_failures_total[5m])) * 60 > 5
+          for: 2m
+          labels:
+            severity: P0
+            component: placement
+          annotations:
+            summary: "Placement failure burst (reason={{ $labels.reason }} > 5/min)"
+            description: "PlacementEngine is failing at {{ $value | printf \"%.1f\" }}/min for reason '{{ $labels.reason }}'."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-1"
+
+        - alert: StrataBoxEdgeFailedSandboxesHigh
+          expr: |
+            sum by (edge_id) (stratabox_edge_sandboxes_state{state="failed"}) > 10
+          for: 2m
+          labels:
+            severity: P0
+            component: edge-runtime
+          annotations:
+            summary: "Edge {{ $labels.edge_id }} has > 10 sandboxes in FAILED state"
+            description: "Edge {{ $labels.edge_id }} currently holds {{ $value }} FAILED sandbox records; inspect host OOM, pids, KVM/vsock, or Aether control channel."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-2"
+
+        - alert: StrataBoxEdgeHostDiskOrInodeCritical
+          expr: |
+            (
+              stratabox_edge_host_disk_available_bytes
+              / clamp_min(stratabox_edge_host_disk_total_bytes, 1)
+            ) < 0.08
+            or stratabox_edge_host_inode_free_ratio < 0.10
+          for: 2m
+          labels:
+            severity: P0
+            component: storage-host
+          annotations:
+            summary: "Edge {{ $labels.edge_id }} runtime volume disk (<8%) or inode (<10%) critical"
+            description: "Edge {{ $labels.edge_id }} is approaching host disk/inode admission circuit-breaker thresholds."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-3"
+
+        - alert: StrataBoxEdgeHostMemoryCritical
+          expr: |
+            (
+              stratabox_edge_host_mem_available_bytes
+              / clamp_min(stratabox_edge_host_mem_total_bytes, 1)
+            ) < 0.08
+          for: 2m
+          labels:
+            severity: P0
+            component: host-memory
+          annotations:
+            summary: "Edge {{ $labels.edge_id }} host MemAvailable dropped below 8%"
+            description: "Edge {{ $labels.edge_id }} available RAM ratio is {{ $value | humanizePercentage }}; OOM killer or host_mem circuit-breaker risk."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-6"
+
+        - alert: StrataBoxEdgeOOMKillerActive
+          expr: increase(node_vmstat_oom_kill[5m]) > 0
+          for: 0m
+          labels:
+            severity: P0
+            component: host-memory
+          annotations:
+            summary: "Linux OOM Killer triggered on host {{ $labels.instance }}"
+            description: "Host {{ $labels.instance }} experienced {{ $value }} kernel OOM kill(s) in the last 5 minutes."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-6"
+
+    # ==========================================================================
+    # Group 2: P1 (Warning — Urgent Investigation)
+    # ==========================================================================
+    - name: stratabox.p1.warning
+      interval: 30s
+      rules:
+        - alert: StrataBoxOnPremCloudBurstTriggered
+          expr: stratabox_control_fleet_on_prem_utilization > 0.80
+          for: 3m
+          labels:
+            severity: P1
+            component: placement
+          annotations:
+            summary: "On-prem Edge utilization exceeded 80% Cloud-Burst threshold ({{ $value | humanizePercentage }})"
+            description: "PlacementEngine has crossed CLOUD_BURST_UTIL_THRESHOLD (0.80); verify cloud-burst Edge pool and synced layers."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-1"
+
+        - alert: StrataBoxPlacementRetryRateHigh
+          expr: |
+            (
+              sum(rate(stratabox_control_placement_retries_total[5m]))
+              / clamp_min(sum(rate(stratabox_control_http_requests_total{route="/v1/sandboxes",method="POST"}[5m])), 0.1)
+            ) > 0.15
+          for: 5m
+          labels:
+            severity: P1
+            component: placement
+          annotations:
+            summary: "Control Plane 503 placement retry rate exceeds 15%"
+            description: "Placement retries are {{ $value | humanizePercentage }} of sandbox creates; check hot/draining Edge nodes or Watcher poll interval."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-1"
+
+        - alert: StrataBoxEdgeAdmissionHostWatermarkRejections
+          expr: |
+            sum by (edge_id, reason) (
+              rate(stratabox_edge_admission_rejections_total{reason=~"host_mem|host_swap|host_disk|host_inode|host_cpu"}[5m])
+            ) * 60 > 1
+          for: 2m
+          labels:
+            severity: P1
+            component: edge-admission
+          annotations:
+            summary: "Edge {{ $labels.edge_id }} tripping host watermark circuit-breaker ({{ $labels.reason }})"
+            description: "Edge {{ $labels.edge_id }} rejected {{ $value | printf \"%.1f\" }}/min admissions due to {{ $labels.reason }}."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-1"
+
+        - alert: StrataBoxControlCreateLatencyP99High
+          expr: |
+            histogram_quantile(
+              0.99,
+              sum by (le) (rate(stratabox_control_http_request_duration_seconds_bucket{route="/v1/sandboxes",method="POST"}[5m]))
+            ) > 3.5
+          for: 5m
+          labels:
+            severity: P1
+            component: control-plane
+          annotations:
+            summary: "POST /v1/sandboxes Control Plane P99 latency exceeds 3.5s"
+            description: "Observed P99 sandbox creation latency is {{ $value | printf \"%.2f\" }}s (SLO target <= 3.5s cold / 0.8s warm)."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-3"
+
+        - alert: StrataBoxEdgeExecLatencyP99High
+          expr: |
+            histogram_quantile(
+              0.99,
+              sum by (le, edge_id) (rate(stratabox_edge_http_request_duration_seconds_bucket{route="/v1/edge/sandboxes/{id}/exec",method="POST"}[5m]))
+            ) > 5.0
+          for: 5m
+          labels:
+            severity: P1
+            component: edge-runtime
+          annotations:
+            summary: "Edge {{ $labels.edge_id }} exec P99 latency exceeds 5s"
+            description: "Edge {{ $labels.edge_id }} POST /v1/edge/sandboxes/{id}/exec P99 latency is {{ $value | printf \"%.2f\" }}s."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-6"
+
+        - alert: StrataBoxStorageL2HitRatioLow
+          expr: |
+            (
+              sum by (edge_id) (rate(stratabox_storage_l2_cache_hits_total[15m]))
+              / clamp_min(
+                  sum by (edge_id) (rate(stratabox_storage_l2_cache_hits_total[15m]))
+                  + sum by (edge_id) (rate(stratabox_storage_chunks_fetched_remote_total[15m])),
+                  1
+                )
+            ) < 0.80
+            and sum by (edge_id) (rate(stratabox_storage_chunks_fetched_remote_total[15m])) > 0
+          for: 15m
+          labels:
+            severity: P1
+            component: storage
+          annotations:
+            summary: "Edge {{ $labels.edge_id }} 256 KiB L2 cache hit ratio below 80%"
+            description: "Edge {{ $labels.edge_id }} L2 hit ratio is {{ $value | humanizePercentage }}; check L2 NVMe cache health or layer churn."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-3"
+
+        - alert: StrataBoxEdgeHostSwapLowOrThrashing
+          expr: |
+            (
+              stratabox_edge_host_swap_total_bytes > 0
+              and (stratabox_edge_host_swap_free_bytes / clamp_min(stratabox_edge_host_swap_total_bytes, 1)) < 0.25
+            )
+            or (rate(node_vmstat_pswpin[2m]) + rate(node_vmstat_pswpout[2m])) > 50000
+          for: 3m
+          labels:
+            severity: P1
+            component: host-memory
+          annotations:
+            summary: "Edge swap space low (<25%) or heavy swap thrashing detected"
+            description: "High pause/resume swap activity or low SwapFree may degrade auto-resume latency."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-6"
+
+        - alert: StrataBoxEdgeHostCpuSaturated
+          expr: stratabox_edge_host_cpu_utilization > 0.90
+          for: 5m
+          labels:
+            severity: P1
+            component: edge-host
+          annotations:
+            summary: "Edge {{ $labels.edge_id }} host CPU utilization exceeds 90%"
+            description: "Real host CPU utilization on {{ $labels.edge_id }} is {{ $value | humanizePercentage }}."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-1"
+
+        - alert: StrataBoxIamAuthFailuresSpike
+          expr: sum by (reason) (rate(stratabox_control_iam_auth_failures_total[5m])) * 60 > 30
+          for: 2m
+          labels:
+            severity: P1
+            component: security
+          annotations:
+            summary: "Control Plane IAM auth failures spike (reason={{ $labels.reason }} > 30/min)"
+            description: "Detected {{ $value | printf \"%.1f\" }}/min IAM auth/authz rejections ({{ $labels.reason }})."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-4"
+
+        - alert: StrataBoxHostConntrackOrFDHigh
+          expr: |
+            (node_nf_conntrack_entries / clamp_min(node_nf_conntrack_entries_limit, 1)) > 0.80
+            or (node_filefd_allocated / clamp_min(node_filefd_maximum, 1)) > 0.80
+          for: 5m
+          labels:
+            severity: P1
+            component: host-kernel
+          annotations:
+            summary: "Host {{ $labels.instance }} conntrack or file-descriptor usage exceeds 80%"
+            description: "Approaching kernel conntrack or FD ceiling; check sandbox density and sysctl baseline."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-2"
+
+    # ==========================================================================
+    # Group 3: P2 (Advisory — Capacity & Hygiene Trends)
+    # ==========================================================================
+    - name: stratabox.p2.advisory
+      interval: 60s
+      rules:
+        - alert: StrataBoxWatcherSnapshotStale
+          expr: |
+            increase(stratabox_control_watcher_fleet_version[2m]) == 0
+            and sum(stratabox_control_fleet_edges) > 0
+          for: 2m
+          labels:
+            severity: P2
+            component: control-plane
+          annotations:
+            summary: "Watcher FleetSnapshot version has not advanced for 2 minutes"
+            description: "Control Plane Watcher background poller may be stalled or all Edge heartbeats are timing out."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-5"
+
+        - alert: StrataBoxEdgeHostDiskUsageWarn
+          expr: |
+            (
+              stratabox_edge_host_disk_available_bytes
+              / clamp_min(stratabox_edge_host_disk_total_bytes, 1)
+            ) < 0.20
+          for: 15m
+          labels:
+            severity: P2
+            component: storage-host
+          annotations:
+            summary: "Edge {{ $labels.edge_id }} runtime volume available disk below 20%"
+            description: "Available disk on {{ $labels.edge_id }} is {{ $value | humanizePercentage }}; verify orphan-gc and snapshot retention."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-3"
+
+        - alert: StrataBoxFnCallWarmHitRatioLow
+          expr: |
+            (
+              sum by (edge_id) (rate(stratabox_edge_fncall_warm_hits_total[15m]))
+              / clamp_min(sum by (edge_id) (rate(stratabox_edge_fncall_invocations_total[15m])), 1)
+            ) < 0.90
+            and sum by (edge_id) (rate(stratabox_edge_fncall_invocations_total[15m])) > 0.1
+          for: 15m
+          labels:
+            severity: P2
+            component: fncall
+          annotations:
+            summary: "Edge {{ $labels.edge_id }} FnCall warm worker hit ratio below 90%"
+            description: "FnCall warm hit ratio on {{ $labels.edge_id }} is {{ $value | humanizePercentage }}; consider scaling FnCall pool capacity."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-1"
+
+        - alert: StrataBoxIamQuotaExceededSpike
+          expr: rate(stratabox_control_iam_quota_exceeded_total[5m]) * 60 > 20
+          for: 5m
+          labels:
+            severity: P2
+            component: iam
+          annotations:
+            summary: "IAM 429 QUOTA_EXCEEDED rate exceeds 20/min"
+            description: "Tenants are hitting IAM quota limits at {{ $value | printf \"%.1f\" }}/min; check quota allocations or leaked sandboxes."
+            runbook: "docs/ops/04-observability-sre-runbooks.md#runbook-1"

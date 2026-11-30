@@ -1,0 +1,712 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stratabox-edge-config
+  namespace: stratabox-edge
+  labels:
+    app.kubernetes.io/name: stratabox-edge
+    app.kubernetes.io/component: edge-runtime
+    app.kubernetes.io/part-of: stratabox
+data:
+  # ============================================================================
+  # 1. Nginx Edge Gateway Sidecar (`:19080` -> `127.0.0.1:19001`)
+  # ============================================================================
+  # - Keeps plaintext `stratabox-edge` strictly bound to `127.0.0.1:19001`.
+  # - File-based Cordon/Drain toggle (`/var/run/stratabox-drain/cordoned`):
+  #   When present, ONLY `POST /v1/edge/sandboxes` & `POST /v1/edge/fncall/invoke`
+  #   return `503 RESOURCE_EXHAUSTED` (causing Control Plane ApiServer to exclude
+  #   this node and retry placement on other healthy Edges), while `/v1/edge/heartbeat`,
+  #   `GET /v1/edge/sandboxes`, `/v1/edge/sandboxes/{id}/*`, `/healthz`, and `/metrics`
+  #   remain fully operational until active sandboxes drain to 0.
+  # - Streaming `/v1/edge/layers/(upload|import_oci)` disables buffering and raises
+  #   read/send timeout to `660s` (covering `LAYER_IMPORT_TIMEOUT = 600s`).
+  nginx.conf: |
+    worker_processes auto;
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr info;
+
+    events {
+      worker_connections 4096;
+    }
+
+    http {
+      include       /etc/nginx/mime.types;
+      default_type  application/octet-stream;
+
+      client_body_temp_path /tmp/client_temp;
+      proxy_temp_path       /tmp/proxy_temp;
+      fastcgi_temp_path     /tmp/fastcgi_temp;
+      uwsgi_temp_path       /tmp/uwsgi_temp;
+      scgi_temp_path        /tmp/scgi_temp;
+
+      log_format json_combined escape=json
+        '{"ts":"$time_iso8601","remote_addr":"$remote_addr","method":"$request_method",'
+        '"uri":"$uri","status":$status,"bytes_sent":$bytes_sent,'
+        '"request_time":$request_time,"upstream_time":"$upstream_response_time"}';
+
+      access_log /dev/stdout json_combined;
+      sendfile on;
+      tcp_nopush on;
+      tcp_nodelay on;
+      keepalive_timeout 65s;
+      server_tokens off;
+
+      upstream stratabox_edge_local {
+        server 127.0.0.1:19001 max_fails=3 fail_timeout=5s;
+        keepalive 128;
+      }
+
+      server {
+        listen 0.0.0.0:19080;
+        server_name _;
+
+        # Match `MAX_RPC_FRAME_BYTES` (64 MiB) by default.
+        client_max_body_size 64m;
+
+        # Graceful Cordon/Drain gate for new sandbox creations (`POST /v1/edge/sandboxes`).
+        # `GET /v1/edge/sandboxes` continues working during drain.
+        location = /v1/edge/sandboxes {
+          set $cordon_block "";
+          if (-f /var/run/stratabox-drain/cordoned) {
+            set $cordon_block "C";
+          }
+          if ($request_method = POST) {
+            set $cordon_block "${cordon_block}P";
+          }
+          if ($cordon_block = "CP") {
+            default_type application/json;
+            return 503 '{"code":"RESOURCE_EXHAUSTED","message":"edge node is cordoned for maintenance drain"}';
+          }
+          proxy_http_version      1.1;
+          proxy_set_header        Connection "";
+          proxy_set_header        Host $host;
+          proxy_connect_timeout   5s;
+          proxy_send_timeout      180s;
+          proxy_read_timeout      180s;
+          proxy_pass              http://stratabox_edge_local;
+        }
+
+        # Graceful Cordon/Drain gate for new stateless FnCall invocations.
+        location = /v1/edge/fncall/invoke {
+          set $cordon_block "";
+          if (-f /var/run/stratabox-drain/cordoned) {
+            set $cordon_block "C";
+          }
+          if ($request_method = POST) {
+            set $cordon_block "${cordon_block}P";
+          }
+          if ($cordon_block = "CP") {
+            default_type application/json;
+            return 503 '{"code":"RESOURCE_EXHAUSTED","message":"edge node is cordoned for maintenance drain"}';
+          }
+          proxy_http_version      1.1;
+          proxy_set_header        Connection "";
+          proxy_set_header        Host $host;
+          proxy_connect_timeout   5s;
+          proxy_send_timeout      180s;
+          proxy_read_timeout      180s;
+          proxy_pass              http://stratabox_edge_local;
+        }
+
+        # Streaming EROFS layer upload & OCI import: zero buffering, 660s timeout.
+        location ~ ^/v1/edge/layers/(upload|import_oci)$ {
+          client_max_body_size    0;
+          proxy_request_buffering off;
+          proxy_buffering         off;
+          proxy_http_version      1.1;
+          proxy_set_header        Connection "";
+          proxy_set_header        Host $host;
+          proxy_connect_timeout   5s;
+          proxy_send_timeout      660s;
+          proxy_read_timeout      660s;
+          proxy_pass              http://stratabox_edge_local;
+        }
+
+        # High-frequency Watcher heartbeat: always allowed during drain, silence access log noise.
+        location = /v1/edge/heartbeat {
+          access_log              off;
+          proxy_http_version      1.1;
+          proxy_set_header        Connection "";
+          proxy_connect_timeout   2s;
+          proxy_send_timeout      10s;
+          proxy_read_timeout      10s;
+          proxy_pass              http://stratabox_edge_local;
+        }
+
+        # Health & Prometheus `/metrics` endpoints (scraped by ServiceMonitor on :19080).
+        location = /healthz {
+          access_log              off;
+          proxy_http_version      1.1;
+          proxy_set_header        Connection "";
+          proxy_connect_timeout   2s;
+          proxy_read_timeout      5s;
+          proxy_pass              http://stratabox_edge_local;
+        }
+
+        location = /metrics {
+          access_log              off;
+          proxy_http_version      1.1;
+          proxy_set_header        Connection "";
+          proxy_connect_timeout   2s;
+          proxy_read_timeout      15s;
+          proxy_pass              http://stratabox_edge_local;
+        }
+
+        # All existing sandbox data-plane ops (`/v1/edge/sandboxes/{id}/*`, snapshots, layers)
+        # remain fully reachable throughout graceful drain.
+        location / {
+          proxy_http_version      1.1;
+          proxy_set_header        Connection "";
+          proxy_set_header        Host $host;
+          proxy_connect_timeout   5s;
+          proxy_send_timeout      180s;
+          proxy_read_timeout      180s;
+          proxy_pass              http://stratabox_edge_local;
+        }
+      }
+    }
+
+  # ============================================================================
+  # 2. Independent Host nftables Guard Tables (Zero Table Name Collision!)
+  # ============================================================================
+  # Table A: `table inet stratabox_host_guard` (priority -30, before StrataBox built-in
+  # `table ip stratabox_nat` [-20] and `table inet stratabox_vm_*` [-10]).
+  # Blocks sandbox SSRF to IMDS/RFC1918, sibling 10.233.0.0/16 lateral movement,
+  # uncontrolled IPv6 from dv*/dt*, and sandbox access to host/K8s control ports.
+  stratabox-host-guard.nft: |
+    table inet stratabox_host_guard
+    flush table inet stratabox_host_guard
+
+    table inet stratabox_host_guard {
+      set protected_cidrs_v4 {
+        type ipv4_addr
+        flags interval
+        auto-merge
+        elements = {
+          169.254.0.0/16,
+          100.64.0.0/10,
+          10.0.0.0/8,
+          172.16.0.0/12,
+          192.168.0.0/16,
+          224.0.0.0/4,
+          240.0.0.0/4
+        }
+      }
+
+      set protected_cidrs_v6 {
+        type ipv6_addr
+        flags interval
+        auto-merge
+        elements = {
+          fe80::/10,
+          fc00::/7,
+          fd00:ec2::254/128
+        }
+      }
+
+      chain forward {
+        type filter hook forward priority -30; policy accept;
+        # 1. Block sibling sandbox lateral movement (veth/TAP 10.233.0.0/16).
+        ip saddr 10.233.0.0/16 ip daddr 10.233.0.0/16 counter drop
+        # 2. Block SSRF to IMDS (169.254.169.254), CGNAT, and internal RFC1918 networks.
+        ip saddr 10.233.0.0/16 ip daddr @protected_cidrs_v4 counter drop
+        # 3. Block uncontrolled IPv6 egress from sandbox veth (dv*) and TAP (dt*) interfaces.
+        iifname "dv*" ip6 daddr @protected_cidrs_v6 counter drop
+        iifname "dt*" ip6 daddr @protected_cidrs_v6 counter drop
+        iifname "dv*" meta nfproto ipv6 counter drop
+        iifname "dt*" meta nfproto ipv6 counter drop
+      }
+
+      chain input {
+        type filter hook input priority -30; policy accept;
+        # Protect SSH, etcd, kube-apiserver, kubelet, Control Plane, and Edge ports from sandboxes.
+        ip saddr 10.233.0.0/16 tcp dport { 22, 2379, 2380, 6443, 10250, 10255, 18080, 19001, 19080, 19443 } counter drop
+        iifname "dv*" meta nfproto ipv6 counter drop
+        iifname "dt*" meta nfproto ipv6 counter drop
+      }
+    }
+
+  # Table B: `table inet stratabox_mgmt_guard` (decoupled from `stratabox_host_guard`).
+  # Enforces loopback-only access to plaintext `:19001` and isolates `:19080`/`:19443`
+  # from untrusted sandbox interfaces and external networks.
+  stratabox-mgmt-guard.nft: |
+    table inet stratabox_mgmt_guard
+    flush table inet stratabox_mgmt_guard
+
+    table inet stratabox_mgmt_guard {
+      # Customize in production overlays to the exact Control Plane + Prometheus CIDRs.
+      set allowed_mgmt_cidrs_v4 {
+        type ipv4_addr
+        flags interval
+        auto-merge
+        elements = {
+          127.0.0.0/8,
+          10.0.0.0/8,
+          172.16.0.0/12,
+          192.168.0.0/16
+        }
+      }
+
+      chain input {
+        type filter hook input priority 0; policy accept;
+        # Plaintext Edge port :19001 MUST ONLY accept loopback traffic (Nginx sidecar / local probes).
+        iifname != "lo" tcp dport 19001 counter drop
+        # Sandboxes can NEVER reach Edge gateway ports even if 10.233.0.0/16 overlaps 10.0.0.0/8.
+        ip saddr 10.233.0.0/16 tcp dport { 19001, 19080, 19443 } counter drop
+        iifname "dv*" tcp dport { 19001, 19080, 19443 } counter drop
+        iifname "dt*" tcp dport { 19001, 19080, 19443 } counter drop
+        # Allow Control Plane & Prometheus on :19080 / :19443 strictly from cluster/mgmt CIDRs.
+        tcp dport { 19080, 19443 } ip saddr != @allowed_mgmt_cidrs_v4 counter drop
+      }
+    }
+
+  # ============================================================================
+  # 3. InitContainer Preflight Gate (`stratabox doctor --json` + nftables)
+  # ============================================================================
+  preflight.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    POOL_TYPE="${STRATABOX_POOL_TYPE:-container}"
+    WORK_DIR="${STRATABOX_WORK_DIR:-/var/lib/stratabox/runtime}"
+    CHROOT_BASE="${STRATABOX_FIRECRACKER_CHROOT_BASE:-}"
+
+    echo "[preflight] pool=${POOL_TYPE} work_dir=${WORK_DIR} chroot_base=${CHROOT_BASE:-<default>}"
+
+    # Clear any stale drain flag and ensure shared emptyDir is writable by non-root `edge-gateway` (UID 101).
+    mkdir -p /var/run/stratabox-drain
+    chmod 0777 /var/run/stratabox-drain
+    rm -f /var/run/stratabox-drain/cordoned
+
+    # Wire hostPath-mounted Firecracker artifacts ONLY when not already baked into `/usr/local/bin`
+    # (prevents mixing GHCR pre-installed `/usr/local/bin/firecracker` with a mismatched hostPath `jailer`;
+    # aligned with `edge-entrypoint.sh` and `stratabox-edge-preflight.sh`).
+    HOST_FC_DIR="${STRATABOX_HOST_FIRECRACKER_DIR:-/var/lib/stratabox/store/firecracker}"
+    if [[ -d "${HOST_FC_DIR}" ]]; then
+      if [[ ! -x /usr/local/bin/firecracker && -x "${HOST_FC_DIR}/firecracker" ]]; then
+        ln -sf "${HOST_FC_DIR}/firecracker" /usr/local/bin/firecracker 2>/dev/null || true
+      fi
+      if [[ ! -x /usr/local/bin/jailer && -x "${HOST_FC_DIR}/jailer" ]]; then
+        ln -sf "${HOST_FC_DIR}/jailer" /usr/local/bin/jailer 2>/dev/null || true
+        if [[ -z "${STRATABOX_FIRECRACKER_JAILER:-}" ]]; then
+          export STRATABOX_FIRECRACKER_JAILER="${HOST_FC_DIR}/jailer"
+        fi
+      fi
+      if [[ -z "${STRATABOX_FIRECRACKER_KERNEL:-}" && -f "${HOST_FC_DIR}/vmlinux" ]]; then
+        export STRATABOX_FIRECRACKER_KERNEL="${HOST_FC_DIR}/vmlinux"
+      fi
+    fi
+
+    # 1. Run `stratabox doctor --json` (exits 1 if failed > 0; capture stdout via `|| true`).
+    REPORT_JSON="$(/usr/local/bin/stratabox doctor --json || true)"
+    if [[ -z "${REPORT_JSON}" ]]; then
+      echo "FATAL: stratabox doctor --json produced empty output." >&2
+      exit 1
+    fi
+
+    echo "${REPORT_JSON}" | jq -r '.checks[] | "[\(.status)] \(.name): \(.message)"'
+
+    FAILED_CNT="$(echo "${REPORT_JSON}" | jq -r '.failed')"
+    if [[ "${FAILED_CNT}" -gt 0 ]]; then
+      echo "FATAL: stratabox doctor reported ${FAILED_CNT} failed check(s)." >&2
+      exit 1
+    fi
+
+    # 2. Enforce 100% static musl `stratabox-agent` (never allow dynamic ELF in production).
+    AGENT_STATUS="$(echo "${REPORT_JSON}" | jq -r '.checks[] | select(.name == "static_musl_agent") | .status')"
+    if [[ "${AGENT_STATUS}" != "PASS" ]]; then
+      echo "FATAL: static_musl_agent check must be PASS (got '${AGENT_STATUS}')." >&2
+      exit 1
+    fi
+
+    # 3. MicroVM pool hard gate: upgrade `kvm` and `firecracker_microvm` WARN -> FATAL.
+    if [[ "${POOL_TYPE}" == "microvm" ]]; then
+      for req_check in kvm firecracker_microvm; do
+        st="$(echo "${REPORT_JSON}" | jq -r --arg name "${req_check}" '.checks[] | select(.name == $name) | .status')"
+        if [[ "${st}" != "PASS" ]]; then
+          echo "FATAL: microvm pool requires ${req_check}=PASS (got '${st}')." >&2
+          exit 1
+        fi
+      done
+
+      if [[ -n "${CHROOT_BASE}" ]]; then
+        # Verify Linux `sockaddr_un.sun_path` (< 108 B) for `<base>/firecracker/<jail_id>/root/vsock.sock`.
+        # Reserve 66 bytes for `/firecracker/<32-hex-uid>-g999/root/vsock.sock`.
+        MAX_SOCK_LEN=$(( ${#CHROOT_BASE} + 66 ))
+        if (( MAX_SOCK_LEN >= 108 )); then
+          echo "FATAL: STRATABOX_FIRECRACKER_CHROOT_BASE='${CHROOT_BASE}' risks exceeding SUN_LEN (108 B): worst-case ${MAX_SOCK_LEN} B." >&2
+          exit 1
+        fi
+        mkdir -p "${CHROOT_BASE}"
+        jb_opts="$(findmnt -no OPTIONS -T "${CHROOT_BASE}" 2>/dev/null || true)"
+        if [[ ",${jb_opts}," == *",nodev,"* || ",${jb_opts}," == *",noexec,"* ]]; then
+          echo "FATAL: CHROOT_BASE '${CHROOT_BASE}' is mounted with nodev/noexec (${jb_opts}); Firecracker jailer requires device mknod and exec." >&2
+          exit 1
+        fi
+      fi
+    fi
+
+    # 4. Ensure work_dir (and jailer chroot base if configured) live on ext4/xfs (NEVER tmpfs/nfs)
+    #    and verify XFS `ftype=1` (required for OverlayFS d_type support).
+    CHECK_DIRS=("${WORK_DIR}")
+    if [[ -n "${CHROOT_BASE}" ]]; then
+      CHECK_DIRS+=("${CHROOT_BASE}")
+    fi
+    for d in "${CHECK_DIRS[@]}"; do
+      mkdir -p "${d}"
+      fstype="$(findmnt -no FSTYPE -T "${d}" 2>/dev/null || stat -f -c '%T' "${d}")"
+      case "${fstype}" in
+        ext4|ext2/ext3) ;;
+        xfs)
+          if command -v xfs_info >/dev/null 2>&1; then
+            if ! xfs_info "${d}" | grep -q 'ftype=1'; then
+              echo "FATAL: XFS filesystem at ${d} lacks ftype=1 (required by OverlayFS)." >&2
+              exit 1
+            fi
+          fi
+          ;;
+        *)
+          echo "FATAL: ${d} resides on unsupported filesystem '${fstype}' (require ext4 or xfs, never tmpfs/nfs)." >&2
+          exit 1
+          ;;
+      esac
+    done
+
+    # 5. Load both independent nftables guard tables idempotently (never flush each other).
+    nft -f /etc/stratabox/stratabox-host-guard.nft
+    nft -f /etc/stratabox/stratabox-mgmt-guard.nft
+    echo "[preflight] Loaded independent nftables tables: stratabox_host_guard (prio -30) & stratabox_mgmt_guard."
+    echo "[preflight] PASS"
+
+  # ============================================================================
+  # 4. Edge Registration Helper (`POST /v1/watcher/edges/register`)
+  # ============================================================================
+  edge-register.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    # Never re-register a node currently cordoned for maintenance drain.
+    if [[ -f /var/run/stratabox-drain/cordoned ]]; then
+      exit 0
+    fi
+
+    MODE="${1:---once}"
+    REGISTER_URL="${STRATABOX_CONTROL_REGISTER_URL:-http://stratabox-control.stratabox-control.svc.cluster.local:18080/v1/watcher/edges/register}"
+    EDGE_ID="${NODE_NAME:-$(hostname)}"
+    PUBLIC_PORT="${STRATABOX_EDGE_PUBLIC_PORT:-19080}"
+    PUBLIC_IP="${NODE_IP:-127.0.0.1}"
+    PUBLIC_ENDPOINT="${STRATABOX_PUBLIC_ENDPOINT:-http://${PUBLIC_IP}:${PUBLIC_PORT}}"
+    IS_CLOUD="${STRATABOX_IS_CLOUD:-false}"
+    INTERVAL="${STRATABOX_REGISTER_INTERVAL_SECS:-30}"
+
+    register_once() {
+      # Wait briefly for local Edge daemon before advertising it to Watcher.
+      local ready=0
+      for _ in $(seq 1 15); do
+        if curl -sf --max-time 2 http://127.0.0.1:19001/healthz >/dev/null 2>&1; then
+          ready=1
+          break
+        fi
+        sleep 1
+      done
+      if [[ "${ready}" != "1" ]]; then
+        echo "[edge-register] WARN: local Edge /healthz not ready yet; skipping attempt" >&2
+        return 1
+      fi
+
+      local payload
+      payload="$(jq -nc \
+        --arg edge_id "${EDGE_ID}" \
+        --arg endpoint "${PUBLIC_ENDPOINT}" \
+        --argjson is_cloud "${IS_CLOUD}" \
+        '{edge_id: $edge_id, endpoint: $endpoint, is_cloud: $is_cloud}')"
+
+      local -a curl_args=(
+        -sfS
+        --max-time 5
+        -X POST
+        -H "Content-Type: application/json"
+        -d "${payload}"
+      )
+      if [[ -n "${STRATABOX_CONTROL_TOKEN:-}" ]]; then
+        curl_args+=(-H "Authorization: Bearer ${STRATABOX_CONTROL_TOKEN}")
+      fi
+
+      if curl "${curl_args[@]}" "${REGISTER_URL}" >/dev/null 2>&1; then
+        echo "[edge-register] registered edge_id=${EDGE_ID} endpoint=${PUBLIC_ENDPOINT} is_cloud=${IS_CLOUD}"
+        return 0
+      else
+        echo "[edge-register] WARN: failed registering with ${REGISTER_URL} (will retry)" >&2
+        return 1
+      fi
+    }
+
+    if [[ "${MODE}" == "--once" ]]; then
+      # Never fail Kubernetes postStart hook if Control Plane is still bootstrapping;
+      # the in-Pod maintenance loop re-registers every 30s (also survives Control Plane restarts).
+      register_once || true
+      exit 0
+    fi
+
+    while true; do
+      register_once || true
+      sleep "${INTERVAL}"
+    done
+
+  # ============================================================================
+  # 5. Graceful PreStop Drain (`stratabox-edge` container)
+  # ============================================================================
+  prestop-drain.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    FLAG_FILE="/var/run/stratabox-drain/cordoned"
+    TIMEOUT_SECS="${STRATABOX_DRAIN_TIMEOUT_SECS:-3540}"
+    POLL_SECS="${STRATABOX_DRAIN_POLL_SECS:-5}"
+
+    # Step 1: Flip Nginx Sidecar `:19080` to reject new POST /v1/edge/{sandboxes,fncall/invoke} with 503.
+    mkdir -p "$(dirname "${FLAG_FILE}")"
+    date -u +"%Y-%m-%dT%H:%M:%SZ" > "${FLAG_FILE}"
+    echo "[prestop-drain] Cordoned edge via ${FLAG_FILE}; waiting up to ${TIMEOUT_SECS}s for active_sandboxes == 0..."
+
+    # Wait briefly so any in-flight Control Plane Watcher poll observes rejection cleanly.
+    sleep 3
+
+    DEADLINE=$(( $(date +%s) + TIMEOUT_SECS ))
+    while true; do
+      HB_JSON="$(curl -sf --max-time 3 http://127.0.0.1:19001/v1/edge/heartbeat || true)"
+      if [[ -z "${HB_JSON}" ]]; then
+        echo "[prestop-drain] Local Edge heartbeat unreachable; exiting drain loop."
+        exit 0
+      fi
+
+      ACTIVE="$(echo "${HB_JSON}" | jq -r '.active_sandboxes // 0')"
+      PAUSED="$(echo "${HB_JSON}" | jq -r '.paused_sandboxes // 0')"
+      if [[ "${ACTIVE}" == "0" ]]; then
+        echo "[prestop-drain] Drained cleanly (active_sandboxes=0, paused_sandboxes=${PAUSED})."
+        exit 0
+      fi
+
+      NOW="$(date +%s)"
+      if (( NOW >= DEADLINE )); then
+        echo "[prestop-drain] WARN: drain timeout (${TIMEOUT_SECS}s) reached with active_sandboxes=${ACTIVE}; proceeding to SIGTERM." >&2
+        exit 0
+      fi
+
+      echo "[prestop-drain] Waiting for drain: active_sandboxes=${ACTIVE} paused_sandboxes=${PAUSED} remaining=$(( DEADLINE - NOW ))s"
+      sleep "${POLL_SECS}"
+    done
+
+  # ============================================================================
+  # 6. Sidecar PreStop Hold (`edge-gateway` Nginx Alpine container, POSIX /bin/sh)
+  # ============================================================================
+  # Kubernetes runs preStop across all containers in parallel. Keep Nginx alive
+  # serving existing sandboxes & returning 503 for new creates until `stratabox-edge`
+  # finishes draining and closes `127.0.0.1:19001`.
+  gateway-prestop.sh: |
+    #!/bin/sh
+    set -eu
+
+    FLAG_FILE="/var/run/stratabox-drain/cordoned"
+    TIMEOUT_SECS="${STRATABOX_DRAIN_TIMEOUT_SECS:-3560}"
+
+    mkdir -p "$(dirname "${FLAG_FILE}")" 2>/dev/null || true
+    if [ ! -f "${FLAG_FILE}" ]; then
+      date -u +"%Y-%m-%dT%H:%M:%SZ" > "${FLAG_FILE}" 2>/dev/null || true
+    fi
+
+    ELAPSED=0
+    while [ "${ELAPSED}" -lt "${TIMEOUT_SECS}" ]; do
+      if ! wget -q -T 2 -O /dev/null http://127.0.0.1:19001/healthz 2>/dev/null; then
+        # stratabox-edge has stopped; safe for Nginx sidecar to exit cleanly.
+        exit 0
+      fi
+      sleep 2
+      ELAPSED=$((ELAPSED + 2))
+    done
+    exit 0
+
+  # ============================================================================
+  # 7. In-Pod Maintenance & Zero-False-Positive Orphan GC Loop (`orphan-gc` sidecar)
+  # ============================================================================
+  # Why an in-Pod sidecar instead of a Kubernetes CronJob?
+  # A K8s CronJob schedules on only 1 random node, whereas every bare-metal Edge node
+  # needs node-local `/proc/[0-9]*/mountinfo` (hostPID), flock-verified `.owner.lock`,
+  # empty cgroup v2, and stale jailer/staging cleanup every 15 minutes — plus periodic
+  # re-registration so Edge nodes self-heal automatically after Control Plane restarts.
+  orphan-gc-loop.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s nullglob
+
+    REG_INTERVAL="${STRATABOX_REGISTER_INTERVAL_SECS:-30}"
+    GC_INTERVAL="${STRATABOX_ORPHAN_GC_INTERVAL_SECS:-900}"
+    GC_MODE="${STRATABOX_ORPHAN_GC_MODE:-apply}"
+    GRACE_MINS="${STRATABOX_ORPHAN_GC_GRACE_MINS:-15}"
+    WORK_DIR="${STRATABOX_WORK_DIR:-/var/lib/stratabox/runtime}"
+    JAILER_BASE="${STRATABOX_FIRECRACKER_CHROOT_BASE:-/var/tmp/stratabox-jailer}"
+
+    run_builtin_orphan_gc() {
+      local tmp_state
+      tmp_state="$(mktemp -d /tmp/stratabox-gc-state.XXXXXX)"
+      trap 'rm -rf "${tmp_state}"' RETURN
+
+      local all_mounts="${tmp_state}/mountinfo"
+      local all_loops="${tmp_state}/loops"
+      local all_proc_paths="${tmp_state}/proc_paths"
+      local all_cmdlines="${tmp_state}/cmdlines"
+      : > "${all_mounts}"
+      : > "${all_loops}"
+      : > "${all_proc_paths}"
+      : > "${all_cmdlines}"
+
+      local pdir
+      for pdir in /proc/[0-9]*; do
+        [[ -r "${pdir}/mountinfo" ]] && cat "${pdir}/mountinfo" >> "${all_mounts}" 2>/dev/null || true
+        [[ -r "${pdir}/cmdline" ]] && { tr '\0' ' ' < "${pdir}/cmdline" 2>/dev/null || true; echo; } >> "${all_cmdlines}"
+        readlink "${pdir}/cwd" "${pdir}/root" "${pdir}"/fd/* >> "${all_proc_paths}" 2>/dev/null || true
+      done
+      local bf
+      for bf in /sys/block/loop*/loop/backing_file; do
+        [[ -r "${bf}" ]] && cat "${bf}" >> "${all_loops}" 2>/dev/null || true
+      done
+
+      is_referenced() {
+        local p="$1"
+        local canon
+        canon="$(readlink -f "${p}" 2>/dev/null || echo "${p}")"
+        grep -Fq "${p}" "${all_mounts}" || grep -Fq "${canon}" "${all_mounts}" && return 0
+        grep -Fq "${p}" "${all_loops}" || grep -Fq "${canon}" "${all_loops}" && return 0
+        grep -Fq "${p}" "${all_proc_paths}" || grep -Fq "${canon}" "${all_proc_paths}" && return 0
+        return 1
+      }
+
+      older_than_grace() {
+        local p="$1"
+        local now mtime
+        now="$(date +%s)"
+        mtime="$(stat -c %Y "${p}" 2>/dev/null || echo "${now}")"
+        (( now - mtime >= GRACE_MINS * 60 ))
+      }
+
+      local cleaned=0
+      # 1. Owner-locked fallback directories (`/var/tmp/stratabox-storage-ext4-*`, `/tmp/stratabox-fncall-pool-*`).
+      local d lock_file
+      for d in /var/tmp/stratabox-storage-ext4-* /tmp/stratabox-fncall-pool-*; do
+        [[ -d "${d}" && ! -L "${d}" ]] || continue
+        lock_file="${d}/.owner.lock"
+        if [[ -f "${lock_file}" && ! -L "${lock_file}" ]]; then
+          flock -n -x "${lock_file}" true 2>/dev/null || continue
+        else
+          older_than_grace "${d}" || continue
+        fi
+        is_referenced "${d}" && continue
+        if [[ "${GC_MODE}" == "apply" ]]; then
+          if [[ -f "${lock_file}" && ! -L "${lock_file}" ]]; then
+            flock -n -x "${lock_file}" rm -rf --one-file-system "${d}" && cleaned=$((cleaned + 1)) || true
+          else
+            rm -rf --one-file-system "${d}" && cleaned=$((cleaned + 1)) || true
+          fi
+        fi
+      done
+
+      # 2. Dead-PID bootstrap caches (`/var/tmp/stratabox-bootstrap-base-cache-<pid>.erofs*`).
+      local f base pid_part
+      for f in /var/tmp/stratabox-bootstrap-base-cache-*.erofs*; do
+        [[ -f "${f}" && ! -L "${f}" ]] || continue
+        base="$(basename "${f}")"
+        pid_part="${base#stratabox-bootstrap-base-cache-}"
+        pid_part="${pid_part%%.erofs*}"
+        if [[ "${pid_part}" =~ ^[0-9]+$ ]] && [[ -d "/proc/${pid_part}" ]]; then
+          continue
+        fi
+        is_referenced "${f}" && continue
+        if [[ "${GC_MODE}" == "apply" ]]; then
+          rm -f "${f}" && cleaned=$((cleaned + 1)) || true
+        fi
+      done
+
+      # 3. Expired lockless staging files/directories.
+      local item
+      for item in \
+        /var/tmp/stratabox-layer-upload-*.tar \
+        /var/tmp/stratabox-oci-import-* \
+        /var/tmp/stratabox-compact-* \
+        /var/tmp/stratabox-l2-ext4-* \
+        /tmp/stratabox-fc-*; do
+        [[ -e "${item}" && ! -L "${item}" ]] || continue
+        older_than_grace "${item}" || continue
+        is_referenced "${item}" && continue
+        if [[ "${GC_MODE}" == "apply" ]]; then
+          rm -rf --one-file-system "${item}" && cleaned=$((cleaned + 1)) || true
+        fi
+      done
+
+      # 4. Orphan Firecracker Jailer chroots (verified against cmdlines, mountinfo, and grace period).
+      if [[ -d "${JAILER_BASE}/firecracker" ]]; then
+        local jd jid
+        for jd in "${JAILER_BASE}/firecracker"/*; do
+          [[ -d "${jd}" && ! -L "${jd}" ]] || continue
+          jid="$(basename "${jd}")"
+          grep -Fq "${jid}" "${all_cmdlines}" && continue
+          older_than_grace "${jd}" || continue
+          is_referenced "${jd}" && continue
+          if [[ "${GC_MODE}" == "apply" ]]; then
+            rm -rf --one-file-system "${jd}" && cleaned=$((cleaned + 1)) || true
+          fi
+        done
+      fi
+
+      # 5. Empty unlocked `/sys/fs/cgroup/stratabox-*` cgroup subtrees (post-order rmdir only!).
+      local cg cg_name cg_lock busy sub
+      for cg in /sys/fs/cgroup/stratabox-*; do
+        [[ -d "${cg}" && ! -L "${cg}" ]] || continue
+        cg_name="$(basename "${cg}")"
+        cg_lock="/var/tmp/stratabox-cgroup-locks/${cg_name}.lock"
+        if [[ -f "${cg_lock}" && ! -L "${cg_lock}" ]]; then
+          flock -n -x "${cg_lock}" true 2>/dev/null || continue
+        fi
+        busy=0
+        while IFS= read -r sub; do
+          if [[ ! -r "${sub}/cgroup.procs" ]] || [[ -s "${sub}/cgroup.procs" ]]; then
+            busy=1
+            break
+          fi
+          if [[ -r "${sub}/cgroup.events" ]] && ! grep -qx 'populated 0' "${sub}/cgroup.events" 2>/dev/null; then
+            busy=1
+            break
+          fi
+        done < <(find "${cg}" -depth -type d 2>/dev/null)
+        if [[ "${busy}" -eq 0 && "${GC_MODE}" == "apply" ]]; then
+          find "${cg}" -depth -type d -exec rmdir {} + 2>/dev/null && cleaned=$((cleaned + 1)) || true
+        fi
+      done
+
+      echo "[orphan-gc] sweep complete mode=${GC_MODE} cleaned=${cleaned} jailer_base=${JAILER_BASE}"
+    }
+
+    run_gc_sweep() {
+      if [[ -x /usr/local/sbin/stratabox-orphan-gc.sh ]]; then
+        /usr/local/sbin/stratabox-orphan-gc.sh \
+          "--${GC_MODE}" \
+          --work-dir "${WORK_DIR}" \
+          --jailer-base "${JAILER_BASE}" \
+          --grace-mins "${GRACE_MINS}" || true
+      else
+        run_builtin_orphan_gc || true
+      fi
+    }
+
+    trap 'echo "[orphan-gc] received termination signal; exiting"; exit 0' TERM INT
+
+    LAST_GC=0
+    while true; do
+      /bin/bash /etc/stratabox/edge-register.sh --once || true
+      NOW="$(date +%s)"
+      if (( NOW - LAST_GC >= GC_INTERVAL )); then
+        run_gc_sweep
+        LAST_GC="${NOW}"
+      fi
+      sleep "${REG_INTERVAL}" &
+      wait $! || true
+    done

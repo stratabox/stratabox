@@ -1,0 +1,27 @@
+# Headless Service exposing all StrataBox Edge DaemonSet pods (both `container` and `microvm`
+# pools) for Prometheus `ServiceMonitor` discovery on `:19080/metrics` (proxied by `edge-gateway`
+# to loopback `127.0.0.1:19001/metrics`).
+apiVersion: v1
+kind: Service
+metadata:
+  name: stratabox-edge-headless
+  namespace: stratabox-edge
+  labels:
+    app.kubernetes.io/name: stratabox-edge
+    app.kubernetes.io/component: edge-runtime
+    app.kubernetes.io/part-of: stratabox
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "19080"
+    prometheus.io/path: "/metrics"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector:
+    app.kubernetes.io/name: stratabox-edge
+    app.kubernetes.io/component: edge-runtime
+  ports:
+    - name: edge-gw
+      port: 19080
+      targetPort: edge-gw
+      protocol: TCP

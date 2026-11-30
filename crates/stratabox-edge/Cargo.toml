@@ -1,0 +1,38 @@
+[package]
+name = "stratabox-edge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Node-local Edge daemon: admission control, sandbox lifecycle, TTL reaper, auto-resume, command-log replay, and Aether RPC client"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+dashmap.workspace = true
+flate2.workspace = true
+futures.workspace = true
+hex.workspace = true
+libc.workspace = true
+parking_lot.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+stratabox-proto = { workspace = true, features = ["axum"] }
+tar.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+stratabox-proto = { workspace = true, features = ["axum", "test-utils"] }
+tempfile.workspace = true
+tower.workspace = true

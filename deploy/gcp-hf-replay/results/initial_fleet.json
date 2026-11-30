@@ -1,0 +1,41 @@
+{
+  "total_edges": 5,
+  "healthy_edges": 5,
+  "edges": [
+    {
+      "edge_id": "edge-02",
+      "healthy": true,
+      "cpu_cores": null,
+      "memory_total_mb": 1048576,
+      "active_sandboxes": 0
+    },
+    {
+      "edge_id": "edge-04",
+      "healthy": true,
+      "cpu_cores": null,
+      "memory_total_mb": 1048576,
+      "active_sandboxes": 0
+    },
+    {
+      "edge_id": "edge-01",
+      "healthy": true,
+      "cpu_cores": null,
+      "memory_total_mb": 1048576,
+      "active_sandboxes": 0
+    },
+    {
+      "edge_id": "edge-05",
+      "healthy": true,
+      "cpu_cores": null,
+      "memory_total_mb": 1048576,
+      "active_sandboxes": 0
+    },
+    {
+      "edge_id": "edge-03",
+      "healthy": true,
+      "cpu_cores": null,
+      "memory_total_mb": 1048576,
+      "active_sandboxes": 0
+    }
+  ]
+}

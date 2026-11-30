@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-check-and-test:
+    name: Rust Check, Clippy, Unit Tests & Static Musl Agent
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: x86_64-unknown-linux-musl
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install musl cross-link toolchain, erofs-utils, qemu-utils, and libsqlite3-0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends erofs-utils libsqlite3-0 musl-tools qemu-utils
+
+      - name: Check full workspace compilation (all targets)
+        run: cargo check --locked --workspace --all-targets
+
+      - name: Run Clippy on workspace libraries and binaries
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Run unprivileged unit & control-plane integration tests
+        run: |
+          cargo test --locked -p stratabox-proto --all-features
+          cargo test --locked -p stratabox-agent --lib
+          cargo test --locked -p stratabox-control
+          cargo test --locked -p stratabox-edge
+          cargo test --locked -p stratabox-sandbox --lib
+          cargo test --locked -p stratabox-storage --lib
+          cargo test --locked -p stratabox-daemon --lib bootstrap::
+          cargo test --locked -p stratabox-daemon --test cli_ops_tests
+
+      - name: Build static musl stratabox-agent and verify zero PT_INTERP
+        run: |
+          CC_x86_64_unknown_linux_musl=gcc cargo build --locked --release \
+            --target x86_64-unknown-linux-musl -p stratabox-agent
+          if LC_ALL=C readelf -l target/x86_64-unknown-linux-musl/release/stratabox-agent | grep -q 'INTERP'; then
+            echo "ERROR: stratabox-agent musl binary must be 100% static (PT_INTERP == None)"
+            exit 1
+          fi
+          ls -lh target/x86_64-unknown-linux-musl/release/stratabox-agent
+
+  python-and-docs-check:
+    name: Python Examples, Harbor Syntax & SVG Assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify Python syntax across examples, Harbor integration, and E2E suite
+        run: |
+          python -m py_compile $(find examples integrations tests -name '*.py')
+
+      - name: Validate SVG assets XML well-formedness
+        run: |
+          python -c '
+          import pathlib, xml.etree.ElementTree as ET
+          svgs = sorted(pathlib.Path("docs/assets").glob("*.svg"))
+          assert svgs, "No SVG assets found under docs/assets/"
+          for svg in svgs:
+              ET.parse(svg)
+              print(f"OK: {svg} ({svg.stat().st_size} bytes)")
+          '

@@ -1,0 +1,271 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" width="960" height="660" role="img" aria-label="StrataBox 10-Edge Cluster Benchmark Overview">
+  <title>StrataBox 10-Edge GCP Spot Cluster Benchmark Overview</title>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+      .num  { font-variant-numeric: tabular-nums; }
+    </style>
+  </defs>
+
+  <!-- Crisp light card surface for contrast on GitHub light & dark themes -->
+  <rect x="1" y="1" width="958" height="658" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <g id="header">
+    <g transform="translate(22, 16) scale(0.0625)">
+      <path fill="#FF9F1D" d="M 238.81 35.32 A 35.50 35.50 0 0 1 273.19 35.32 L 447.60 131.88 A 22.50 22.50 0 0 1 459.20 151.56 L 459.20 179.94 A 22.50 22.50 0 0 1 447.60 199.62 L 273.19 296.18 A 35.50 35.50 0 0 1 238.81 296.18 L 64.40 199.62 A 22.50 22.50 0 0 1 52.80 179.94 L 52.80 151.56 A 22.50 22.50 0 0 1 64.40 131.88 L 238.81 35.32 Z"/>
+      <path fill="#4090A5" d="M 52.80 241.16 A 18.50 18.50 0 0 1 80.25 224.97 L 237.14 311.67 A 39.00 39.00 0 0 0 274.86 311.67 L 431.75 224.97 A 18.50 18.50 0 0 1 459.20 241.16 L 459.20 269.32 A 22.00 22.00 0 0 1 447.84 288.58 L 273.17 385.11 A 35.50 35.50 0 0 1 238.83 385.11 L 64.16 288.58 A 22.00 22.00 0 0 1 52.80 269.32 L 52.80 241.16 Z"/>
+      <path fill="#2E427C" d="M 52.80 331.16 A 18.50 18.50 0 0 1 80.25 314.97 L 237.14 401.67 A 39.00 39.00 0 0 0 274.86 401.67 L 431.75 314.97 A 18.50 18.50 0 0 1 459.20 331.16 L 459.20 359.32 A 22.00 22.00 0 0 1 447.84 378.58 L 273.17 475.11 A 35.50 35.50 0 0 1 238.83 475.11 L 64.16 378.58 A 22.00 22.00 0 0 1 52.80 359.32 L 52.80 331.16 Z"/>
+    </g>
+    <text x="64" y="31" class="sans num" font-size="16.5" font-weight="700" fill="#0f172a">StrataBox 10-Edge Cluster Benchmark Overview</text>
+    <text x="64" y="49" class="sans num" font-size="10.6" fill="#64748b">10 × n2-standard-16 (160 Edge vCPUs / 640 GiB RAM) + 1 × 16-vCPU Control Plane · Linux 7.0.0-1018-gcp</text>
+    <rect x="728" y="19" width="208" height="24" rx="6" fill="#dcfce7" stroke="#bbf7d0" stroke-width="1"/>
+    <text x="832" y="34.5" text-anchor="middle" class="sans num" font-size="10.5" font-weight="700" fill="#166534">4 Backends · 0 Leaked Sandboxes</text>
+    <line x1="24" y1="64" x2="936" y2="64" stroke="#e2e8f0" stroke-width="1"/>
+  </g>
+
+  <!-- TOP ROW: 4 Backend Headline Cards -->
+  <g id="tier-headlines" transform="translate(24, 76)">
+    <rect x="0" y="0" width="912" height="226" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <rect x="14" y="12" width="68" height="19" rx="4" fill="#fef3c7"/>
+    <text x="48" y="25" text-anchor="middle" class="sans num" font-size="10" font-weight="700" fill="#b45309">10-EDGE</text>
+    <text x="90" y="25.5" class="sans" font-size="13" font-weight="700" fill="#0f172a">Four-Backend Cluster Scale-Out &amp; Burst Headlines</text>
+    <text x="898" y="25" text-anchor="end" class="sans num" font-size="10.2" font-weight="600" fill="#475569">Firecracker v1.18.0 · 15.75 MiB Slim Kernel · QEMU 8.2.2 · Power-of-k</text>
+    <line x1="14" y1="40" x2="898" y2="40" stroke="#e2e8f0" stroke-width="1"/>
+
+    <!-- Card 1: FnCall -->
+    <g id="card-fncall" transform="translate(14, 52)">
+      <rect x="0" y="0" width="212" height="160" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+      <rect x="1" y="1" width="210" height="4" rx="2" fill="#FF9F1D"/>
+      <text x="12" y="24" class="mono" font-size="12" font-weight="700" fill="#0f172a">FnCall</text>
+      <rect x="112" y="11" width="88" height="18" rx="4" fill="#fef3c7"/>
+      <text x="156" y="23" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#b45309">Warm Python</text>
+      <text x="12" y="52" class="sans num" font-size="19" font-weight="700" fill="#0f172a">56,104 QPS</text>
+      <text x="12" y="69" class="sans num" font-size="9.7" font-weight="600" fill="#475569">105,000 calls · &lt; 5 ms server</text>
+      <line x1="12" y1="80" x2="200" y2="80" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="12" y="98" class="sans num" font-size="9.6" fill="#64748b">E2E p50 / p99</text>
+      <text x="200" y="98" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#0f172a">6.18 / 28.84 ms</text>
+      <text x="12" y="120" class="sans num" font-size="9.6" fill="#64748b">Warm Hit (c=2,048)</text>
+      <text x="200" y="120" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#166534">100.0%</text>
+      <text x="12" y="142" class="sans num" font-size="9.6" fill="#64748b">10-Node Skew</text>
+      <text x="200" y="142" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#1e5666">1.00x · 0 leaks</text>
+    </g>
+
+    <!-- Card 2: Container -->
+    <g id="card-container" transform="translate(238, 52)">
+      <rect x="0" y="0" width="212" height="160" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+      <rect x="1" y="1" width="210" height="4" rx="2" fill="#4090A5"/>
+      <text x="12" y="24" class="mono" font-size="12" font-weight="700" fill="#0f172a">Container</text>
+      <rect x="110" y="11" width="90" height="18" rx="4" fill="#e0f2f7"/>
+      <text x="155" y="23" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#1e5666">EROFS + eBPF</text>
+      <text x="12" y="52" class="sans num" font-size="19" font-weight="700" fill="#0f172a">40,000 Live</text>
+      <text x="12" y="69" class="sans num" font-size="9.7" font-weight="600" fill="#1e5666">1,068.7/s peak · 477.9/s (40k)</text>
+      <line x1="12" y1="80" x2="200" y2="80" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="12" y="98" class="sans" font-size="9.6" fill="#64748b">Physical RAM</text>
+      <text x="200" y="98" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#0f172a">~13 MiB / ctr</text>
+      <text x="12" y="120" class="sans" font-size="9.6" fill="#64748b">Pause → Wake</text>
+      <text x="200" y="120" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#166534">357 → 2.0 ms</text>
+      <text x="12" y="142" class="sans" font-size="9.6" fill="#64748b">Ctrl CPU / Skew</text>
+      <text x="200" y="142" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#1e5666">21.2% · 1.00x</text>
+    </g>
+
+    <!-- Card 3: MicroVm -->
+    <g id="card-microvm" transform="translate(462, 52)">
+      <rect x="0" y="0" width="212" height="160" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+      <rect x="1" y="1" width="210" height="4" rx="2" fill="#2E427C"/>
+      <text x="12" y="24" class="mono" font-size="12" font-weight="700" fill="#0f172a">MicroVm</text>
+      <rect x="108" y="11" width="92" height="18" rx="4" fill="#e0e7ff"/>
+      <text x="154" y="23" text-anchor="middle" class="sans num" font-size="9.5" font-weight="700" fill="#2E427C">15.75M Clone</text>
+      <text x="12" y="52" class="sans num" font-size="19" font-weight="700" fill="#0f172a">4,535 Live</text>
+      <text x="12" y="69" class="sans num" font-size="9.7" font-weight="600" fill="#2E427C">189.5/s clone · 131.7/s slim cold</text>
+      <line x1="12" y1="80" x2="200" y2="80" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="12" y="98" class="sans" font-size="9.6" fill="#64748b">Clone Host RAM</text>
+      <text x="200" y="98" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#166534">~19 MiB (7.3x)</text>
+      <text x="12" y="120" class="sans num" font-size="9.6" fill="#64748b">4k Clone p50</text>
+      <text x="200" y="120" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#0f172a">567 ms (5.4x)</text>
+      <text x="12" y="142" class="sans" font-size="9.6" fill="#64748b">Pause → Wake</text>
+      <text x="200" y="142" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#1e5666">631 → 218.5 ms</text>
+    </g>
+
+    <!-- Card 4: FullVm -->
+    <g id="card-fullvm" transform="translate(686, 52)">
+      <rect x="0" y="0" width="212" height="160" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+      <rect x="1" y="1" width="210" height="4" rx="2" fill="#0f172a"/>
+      <text x="12" y="24" class="mono" font-size="12" font-weight="700" fill="#0f172a">FullVm</text>
+      <rect x="108" y="11" width="92" height="18" rx="4" fill="#f1f5f9"/>
+      <text x="154" y="23" text-anchor="middle" class="sans num" font-size="9.5" font-weight="700" fill="#334155">QEMU 16k-CID</text>
+      <text x="12" y="52" class="sans num" font-size="19" font-weight="700" fill="#0f172a">1,600 Live</text>
+      <text x="12" y="69" class="sans num" font-size="9.7" font-weight="600" fill="#475569">39.8/s peak · 167.6 ms exec p99</text>
+      <line x1="12" y1="80" x2="200" y2="80" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="12" y="98" class="sans" font-size="9.6" fill="#64748b">Physical RAM</text>
+      <text x="200" y="98" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#0f172a">~265 MiB (512M)</text>
+      <text x="12" y="120" class="sans" font-size="9.6" fill="#64748b">Pause → Wake</text>
+      <text x="200" y="120" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#166534">973 → 241.5 ms</text>
+      <text x="12" y="142" class="sans" font-size="9.6" fill="#64748b">Ctrl / Freed</text>
+      <text x="200" y="142" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#1e5666">1.31% · 8.56 GiB</text>
+    </g>
+  </g>
+
+  <!-- BOTTOM LEFT PANEL: MicroVM Slim Kernel & 10-Edge Snapshot Clone -->
+  <g id="panel-microvm" transform="translate(24, 316)">
+    <rect x="0" y="0" width="448" height="302" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <rect x="14" y="12" width="62" height="19" rx="4" fill="#e0e7ff"/>
+    <text x="45" y="25" text-anchor="middle" class="sans num" font-size="9.8" font-weight="700" fill="#2E427C">MICROVM</text>
+    <text x="84" y="25.5" class="sans num" font-size="12.5" font-weight="700" fill="#0f172a">Slim Kernel (15.75 MiB) &amp; 10-Edge Snapshot Clone</text>
+    <text x="14" y="43" class="sans num" font-size="10" fill="#64748b">10 × n2-standard-16 (256 MiB spec) · 46 built-in drivers · cached_snapshots</text>
+    <line x1="14" y1="52" x2="434" y2="52" stroke="#e2e8f0" stroke-width="1"/>
+
+    <!-- Subgroup 1: Physical Host RAM / VM -->
+    <g transform="translate(0, 60)">
+      <text x="14" y="12" class="sans num" font-size="10.6" font-weight="700" fill="#0f172a">Physical Host RAM / VM &amp; 1k Burst Rate</text>
+      <rect x="348" y="-1" width="86" height="18" rx="4" fill="#dcfce7"/>
+      <text x="391" y="11.5" text-anchor="middle" class="sans num" font-size="9.5" font-weight="700" fill="#166534">7.3x less RAM</text>
+
+      <!-- R1 Generic Cold -->
+      <text x="14" y="34" class="sans num" font-size="10" font-weight="600" fill="#475569">R1 Generic Cold (67.72 MiB)</text>
+      <text x="434" y="34" text-anchor="end" class="sans num" font-size="9.5" fill="#64748b">75.4 /s · 4.30 GiB min free</text>
+      <rect x="14" y="39" width="298" height="13" rx="3.5" fill="#e2e8f0" fill-opacity="0.65"/>
+      <rect x="14" y="39" width="298" height="13" rx="3.5" fill="#94a3b8"/>
+      <text x="374" y="49" text-anchor="end" class="sans num" font-size="10.3" font-weight="700" fill="#334155">~138 MiB</text>
+      <rect x="382" y="37" width="52" height="17" rx="4" fill="#e2e8f0"/>
+      <text x="408" y="48.8" text-anchor="middle" class="sans num" font-size="9.5" font-weight="700" fill="#475569">1.0x</text>
+
+      <!-- R2 Slim Cold -->
+      <text x="14" y="70" class="sans num" font-size="10" font-weight="700" fill="#0f172a">R2 Slim Cold (15.75 MiB)</text>
+      <text x="434" y="70" text-anchor="end" class="sans num" font-size="9.5" font-weight="600" fill="#1e5666">131.7 /s (+74.7%) · 31.6 GiB free</text>
+      <rect x="14" y="75" width="298" height="13" rx="3.5" fill="#e2e8f0" fill-opacity="0.65"/>
+      <rect x="14" y="75" width="136" height="13" rx="3.5" fill="#4090A5"/>
+      <text x="374" y="85" text-anchor="end" class="sans num" font-size="10.3" font-weight="700" fill="#1e5666">~63 MiB</text>
+      <rect x="382" y="73" width="52" height="17" rx="4" fill="#e0f2f7"/>
+      <text x="408" y="84.8" text-anchor="middle" class="sans num" font-size="9.5" font-weight="700" fill="#1e5666">2.2x</text>
+
+      <!-- R2 10-Edge Clone -->
+      <text x="14" y="106" class="sans num" font-size="10" font-weight="700" fill="#0f172a">R2 10-Edge Snapshot Clone</text>
+      <text x="434" y="106" text-anchor="end" class="sans num" font-size="9.5" font-weight="600" fill="#166534">189.5 /s (2.51x) · 49.7–54.1 GiB free</text>
+      <rect x="14" y="111" width="298" height="13" rx="3.5" fill="#e2e8f0" fill-opacity="0.65"/>
+      <rect x="14" y="111" width="41" height="13" rx="3.5" fill="#16a34a"/>
+      <text x="374" y="121" text-anchor="end" class="sans num" font-size="10.3" font-weight="700" fill="#166534">~19 MiB</text>
+      <rect x="382" y="109" width="52" height="17" rx="4" fill="#dcfce7"/>
+      <text x="408" y="120.8" text-anchor="middle" class="sans num" font-size="9.5" font-weight="700" fill="#166534">7.3x</text>
+    </g>
+
+    <line x1="14" y1="196" x2="434" y2="196" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+
+    <!-- Subgroup 2: ~4,000-VM Create p50 Speedup -->
+    <g transform="translate(0, 204)">
+      <text x="14" y="12" class="sans num" font-size="10.6" font-weight="700" fill="#0f172a">4,000-VM Storm Create Latency (p50)</text>
+      <rect x="342" y="-1" width="92" height="18" rx="4" fill="#e0e7ff"/>
+      <text x="388" y="11.5" text-anchor="middle" class="sans num" font-size="9.5" font-weight="700" fill="#2E427C">5.4x faster p50</text>
+
+      <text x="14" y="31" class="sans num" font-size="9.8" fill="#475569">R1 Generic Cold</text>
+      <rect x="124" y="21" width="176" height="12" rx="3" fill="#e2e8f0" fill-opacity="0.65"/>
+      <rect x="124" y="21" width="176" height="12" rx="3" fill="#94a3b8"/>
+      <text x="434" y="30.5" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#334155">3,064 ms (4,200 live)</text>
+
+      <text x="14" y="49" class="sans num" font-size="9.8" font-weight="600" fill="#0f172a">R2 Slim Cold</text>
+      <rect x="124" y="39" width="176" height="12" rx="3" fill="#e2e8f0" fill-opacity="0.65"/>
+      <rect x="124" y="39" width="85.8" height="12" rx="3" fill="#4090A5"/>
+      <text x="434" y="48.5" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#1e5666">1,494 ms (-51.2%)</text>
+
+      <text x="14" y="67" class="sans num" font-size="9.8" font-weight="700" fill="#2E427C">R2 10-Edge Clone</text>
+      <rect x="124" y="57" width="176" height="12" rx="3" fill="#e2e8f0" fill-opacity="0.65"/>
+      <rect x="124" y="57" width="32.6" height="12" rx="3" fill="#2E427C"/>
+      <text x="434" y="66.5" text-anchor="end" class="sans num" font-size="9.8" font-weight="700" fill="#2E427C">567 ms (4,535 peak)</text>
+    </g>
+
+    <line x1="14" y1="278" x2="434" y2="278" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="14" y="293" class="sans num" font-size="9.5" fill="#64748b">3/10 subset affinity: 599/599 (100%) on target Edges · 100% RAM freed on pause()</text>
+  </g>
+
+  <!-- BOTTOM RIGHT PANEL: 40,000-Container Linear Scale-Out & Control-Plane Efficiency -->
+  <g id="panel-scaleout" transform="translate(488, 316)">
+    <rect x="0" y="0" width="448" height="302" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <rect x="14" y="12" width="68" height="19" rx="4" fill="#e0f2f7"/>
+    <text x="48" y="25" text-anchor="middle" class="sans num" font-size="9.8" font-weight="700" fill="#1e5666">SCALE-OUT</text>
+    <text x="90" y="25.5" class="sans num" font-size="12.5" font-weight="700" fill="#0f172a">40,000-Container Scale-Out &amp; Control Efficiency</text>
+    <text x="14" y="43" class="sans num" font-size="10" fill="#64748b">EROFS + eBPF across 10 Edges · Zero-State O(1) Routing · Power-of-k Placement</text>
+    <line x1="14" y1="52" x2="434" y2="52" stroke="#e2e8f0" stroke-width="1"/>
+
+    <!-- Subgroup 1: Progressive Burst Step Progression -->
+    <g transform="translate(0, 60)">
+      <text x="14" y="12" class="sans num" font-size="10.6" font-weight="700" fill="#0f172a">10-Edge Container Burst Progression (0 Failed)</text>
+      <rect x="340" y="-1" width="94" height="18" rx="4" fill="#dcfce7"/>
+      <text x="387" y="11.5" text-anchor="middle" class="sans num" font-size="9.5" font-weight="700" fill="#166534">40,000 / 40,000</text>
+
+      <!-- 4,000 live -->
+      <text x="14" y="36" class="sans num" font-size="10" font-weight="700" fill="#0f172a">4,000 live</text>
+      <rect x="96" y="26" width="154" height="13" rx="3.5" fill="#e2e8f0" fill-opacity="0.65"/>
+      <rect x="96" y="26" width="154" height="13" rx="3.5" fill="#FF9F1D"/>
+      <text x="434" y="36" text-anchor="end" class="sans num" font-size="9.7" font-weight="700" fill="#b45309">1,068.7 /s · 3.74 s (524 ms p50)</text>
+
+      <!-- 10,000 live -->
+      <text x="14" y="63" class="sans num" font-size="10" font-weight="700" fill="#0f172a">10,000 live</text>
+      <rect x="96" y="53" width="154" height="13" rx="3.5" fill="#e2e8f0" fill-opacity="0.65"/>
+      <rect x="96" y="53" width="132" height="13" rx="3.5" fill="#4090A5"/>
+      <text x="434" y="63" text-anchor="end" class="sans num" font-size="9.7" font-weight="700" fill="#1e5666">916.2 /s · 10.91 s (1.01x skew)</text>
+
+      <!-- 25,000 live -->
+      <text x="14" y="90" class="sans num" font-size="10" font-weight="700" fill="#0f172a">25,000 live</text>
+      <rect x="96" y="80" width="154" height="13" rx="3.5" fill="#e2e8f0" fill-opacity="0.65"/>
+      <rect x="96" y="80" width="89.5" height="13" rx="3.5" fill="#4090A5"/>
+      <text x="434" y="90" text-anchor="end" class="sans num" font-size="9.7" font-weight="700" fill="#1e5666">620.8 /s · 34.1 GiB free (1.00x)</text>
+
+      <!-- 40,000 live -->
+      <text x="14" y="117" class="sans num" font-size="10" font-weight="700" fill="#2E427C">40,000 live</text>
+      <rect x="96" y="107" width="154" height="13" rx="3.5" fill="#e2e8f0" fill-opacity="0.65"/>
+      <rect x="96" y="107" width="68.9" height="13" rx="3.5" fill="#2E427C"/>
+      <text x="434" y="117" text-anchor="end" class="sans num" font-size="9.7" font-weight="700" fill="#2E427C">477.9 /s · 10.5 GiB free (1.00x)</text>
+    </g>
+
+    <line x1="14" y1="196" x2="434" y2="196" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+
+    <!-- Subgroup 2: Control-Plane & Runtime Efficiency Stat Tiles -->
+    <g transform="translate(0, 206)">
+      <!-- Tile 1: Skew -->
+      <rect x="14" y="0" width="99" height="62" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+      <text x="63.5" y="16" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#64748b">10-Node Skew</text>
+      <text x="63.5" y="37" text-anchor="middle" class="sans num" font-size="14" font-weight="700" fill="#166534">1.00x</text>
+      <text x="63.5" y="53" text-anchor="middle" class="sans num" font-size="8.6" font-weight="600" fill="#475569">3,998–4,002/node</text>
+
+      <!-- Tile 2: Control CPU -->
+      <rect x="121" y="0" width="99" height="62" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+      <text x="170.5" y="16" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#64748b">Control CPU</text>
+      <text x="170.5" y="37" text-anchor="middle" class="sans num" font-size="14" font-weight="700" fill="#2E427C">21.2%</text>
+      <text x="170.5" y="53" text-anchor="middle" class="sans num" font-size="8.6" font-weight="600" fill="#475569">1 × 16-vCPU node</text>
+
+      <!-- Tile 3: Auto-Resume -->
+      <rect x="228" y="0" width="99" height="62" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+      <text x="277.5" y="16" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#64748b">Auto-Resume</text>
+      <text x="277.5" y="37" text-anchor="middle" class="sans num" font-size="14" font-weight="700" fill="#1e5666">2.0 ms</text>
+      <text x="277.5" y="53" text-anchor="middle" class="sans num" font-size="8.6" font-weight="600" fill="#475569">357 ms pause p50</text>
+
+      <!-- Tile 4: Zero Leaks -->
+      <rect x="335" y="0" width="99" height="62" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+      <text x="384.5" y="16" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#64748b">Leaks &amp; eBPF</text>
+      <text x="384.5" y="37" text-anchor="middle" class="sans num" font-size="14" font-weight="700" fill="#166534">0 Leaks</text>
+      <text x="384.5" y="53" text-anchor="middle" class="sans num" font-size="8.6" font-weight="600" fill="#475569">168k+ eBPF 0-err</text>
+    </g>
+
+    <line x1="14" y1="278" x2="434" y2="278" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="14" y="293" class="sans num" font-size="9.5" fill="#64748b">Oversubscription guard: 1,200/1,380 exact cap + 180 HTTP 503 RESOURCE_EXHAUSTED</text>
+  </g>
+
+  <!-- Global Footer & Legend -->
+  <g id="footer">
+    <text x="24" y="641" class="sans num" font-size="9.8" fill="#64748b">Source: docs/gcp_loadtest_report.md · Toolkit: deploy/gcp-loadtest/ (2s Prometheus + node_exporter)</text>
+    <g transform="translate(566, 632)">
+      <rect x="0" y="1" width="10" height="10" rx="2.5" fill="#94a3b8"/>
+      <text x="14" y="9.5" class="sans" font-size="10" fill="#475569">R1 Generic</text>
+
+      <rect x="84" y="1" width="10" height="10" rx="2.5" fill="#FF9F1D"/>
+      <text x="98" y="9.5" class="sans" font-size="10" fill="#475569">Peak Burst</text>
+
+      <rect x="168" y="1" width="10" height="10" rx="2.5" fill="#4090A5"/>
+      <text x="182" y="9.5" class="sans" font-size="10" fill="#475569">Slim / Scale</text>
+
+      <rect x="258" y="1" width="10" height="10" rx="2.5" fill="#16a34a"/>
+      <text x="272" y="9.5" class="sans" font-size="10" fill="#475569">Clone Density</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,55 @@
+# StrataBox Dedicated K8s Edge Node — KubeletConfiguration Patch
+#
+# Purpose:
+#   1. Enforce cgroup v2 Unified Hierarchy with `cgroupDriver: systemd` so kubelet
+#      and systemd do not fight over `/sys/fs/cgroup/stratabox-*` delegated subtrees.
+#   2. Enable Kubernetes >= 1.28 `NodeSwap` (`failSwapOn: false` + `LimitedSwap`) so
+#      Edge nodes can keep zswap + dedicated NVMe Swap active. Active StrataBox
+#      containers lock `memory.swap.max = 0` for deterministic latency, and only open
+#      swap during `pause()` (`memory.reclaim` + `process_madvise(MADV_PAGEOUT)`).
+#      Disabling host swap (`swapoff -a`) breaks container anonymous-page reclamation!
+#   3. Reserve sufficient CPU, RAM, and ephemeral storage for host OS, EROFS Page Cache,
+#      nftables, and the privileged `stratabox-edge` DaemonSet.
+#
+# How to apply on dedicated Edge worker nodes (kubeadm / systemd drop-in):
+#   - Merge into `/var/lib/kubelet/config.yaml` (or pass as a kubeadm JoinConfiguration
+#     KubeletConfiguration patch / drop-in directory `--config-dir=/etc/kubernetes/kubelet.conf.d`),
+#     then run `systemctl daemon-reload && systemctl restart kubelet`.
+#   - Note: `featureGates.NodeSwap: true` is required on K8s 1.28–1.29, default-on Beta
+#     in K8s 1.30–1.33, and GA (always enabled) in K8s >= 1.34 (remove the featureGates
+#     block on K8s >= 1.34 if kubelet warns about locked GA gates).
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: systemd
+failSwapOn: false
+featureGates:
+  NodeSwap: true
+memorySwap:
+  swapBehavior: LimitedSwap
+# Reserve capacity for Linux kernel, EROFS shared page cache, nftables, and kubelet itself
+systemReserved:
+  cpu: "2"
+  memory: "8Gi"
+  ephemeral-storage: "20Gi"
+kubeReserved:
+  cpu: "1"
+  memory: "4Gi"
+  ephemeral-storage: "10Gi"
+systemReservedCgroup: /system.slice
+kubeReservedCgroup: /kubepods.slice
+# StrataBox Edge enforces per-sandbox pids.max via /sys/fs/cgroup/stratabox-* leaves
+podPidsLimit: -1
+# Conservative eviction thresholds to prevent OOM-killing the Edge DaemonSet
+evictionHard:
+  memory.available: "4Gi"
+  nodefs.available: "10%"
+  nodefs.inodesFree: "5%"
+  imagefs.available: "15%"
+evictionSoft:
+  memory.available: "8Gi"
+  nodefs.available: "15%"
+evictionSoftGracePeriod:
+  memory.available: "1m30s"
+  nodefs.available: "2m"
+serializeImagePulls: false
+maxPods: 110

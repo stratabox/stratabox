@@ -1,0 +1,5 @@
+config.env
+.state/
+results/
+__pycache__/
+*.py[cod]

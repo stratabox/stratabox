@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: stratabox-control
+
+# Note: `secret.example.yaml` is intentionally NOT included here so production
+# `kubectl apply -k` never overwrites real Vault/ExternalSecrets/SealedSecrets credentials.
+# Dev overlays provide a dev-only Secret; production overlays inject `stratabox-control-secrets`
+# externally (see `secret.example.yaml`).
+resources:
+  - serviceaccount.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+  - hpa.yaml
+  - ingress.yaml
+  - networkpolicy.yaml

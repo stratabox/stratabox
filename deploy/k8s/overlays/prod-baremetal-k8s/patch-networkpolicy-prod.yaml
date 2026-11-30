@@ -1,0 +1,56 @@
+# Production NetworkPolicy tightening:
+# Replaces broad RFC1918 `ipBlock` ranges with the dedicated bare-metal Edge management VLAN
+# (`10.30.0.0/16` example aligned with Doc 01 §2.3 — customize to match your cluster's Edge
+# node management CIDR). Edge pods run `hostNetwork: true`, so their source/destination IPs
+# are physical node management IPs rather than Pod CIDR IPs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: stratabox-control-netpol
+  namespace: stratabox-control
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 18080
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 18080
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              stratabox.io/plane: edge
+        - ipBlock:
+            cidr: 10.30.0.0/16
+      ports:
+        - protocol: TCP
+          port: 18080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              stratabox.io/plane: edge
+        - ipBlock:
+            cidr: 10.30.0.0/16
+      ports:
+        - protocol: TCP
+          port: 19080
+        - protocol: TCP
+          port: 19443

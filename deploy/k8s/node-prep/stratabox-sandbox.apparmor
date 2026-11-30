@@ -1,0 +1,78 @@
+# /etc/apparmor.d/stratabox-sandbox
+# Pre-loaded host AppArmor confinement profile for StrataBox Container & FnCall sandboxes.
+# Strictly aligned with `crates/stratabox-sandbox/src/seccomp/apparmor.rs::render_stratabox_apparmor_profile()`
+# (`STRATABOX_APPARMOR_PROFILE_NAME = "stratabox-sandbox"`, `deny_kpagecgroup_open = false`).
+#
+# Note on ABI directive:
+#   - Ubuntu 24.04 LTS uses `abi <abi/4.0>,` (default below).
+#   - Ubuntu 26.04+ uses `abi <abi/5.0>,` (`prep-edge-node.sh` auto-selects 5.0/4.0/3.0
+#     matching `crates/stratabox-sandbox/src/seccomp/apparmor.rs`).
+#
+# Pre-loading this profile on the host ensures `AppArmorProfileLease::acquire()` sees
+# `already_loaded == true` so the profile is never unloaded during Edge Pod restarts.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile stratabox-sandbox flags=(attach_disconnected,mediate_deleted) {
+  allow capability,
+  allow file rwlkm /{**,},
+  allow ix /**,
+  allow network,
+  allow unix,
+  allow signal,
+  allow ptrace,
+  allow mqueue,
+  allow io_uring,
+
+  deny userns,
+  deny mount,
+  deny umount,
+  deny pivot_root,
+
+  deny capability sys_admin,
+  deny capability sys_module,
+  deny capability sys_rawio,
+  deny capability sys_boot,
+  deny capability sys_time,
+  deny capability mknod,
+  deny capability mac_admin,
+  deny capability mac_override,
+  deny capability bpf,
+  deny capability perfmon,
+  deny capability syslog,
+  deny capability audit_control,
+  deny capability audit_read,
+  deny capability net_admin,
+
+  deny /proc/kpagecgroup wlkm,
+  deny /proc/kcore wlkm,
+  deny /proc/kallsyms wlkm,
+  deny /proc/kpageflags rwlkm,
+  deny /proc/kpagecount rwlkm,
+  deny /proc/keys rwlkm,
+  deny /proc/key-users rwlkm,
+  deny /proc/kmsg rwlkm,
+  deny /proc/sysrq-trigger wlkm,
+  deny /proc/*/pagemap rwlkm,
+  deny /proc/*/task/*/pagemap rwlkm,
+  deny /proc/*/mem rwlkm,
+  deny /proc/*/task/*/mem rwlkm,
+  deny /proc/*/clear_refs wlkm,
+  deny /proc/sys/** wlkm,
+  deny /sys/** wlkm,
+  deny /sys/firmware/** rwlkm,
+  deny /sys/kernel/security/** rwlkm,
+  deny /sys/kernel/debug/** rwlkm,
+  deny /sys/kernel/tracing/** rwlkm,
+  deny /sys/fs/bpf/** rwlkm,
+  deny /.stratabox/** wlkm,
+  deny /etc/shadow rwlkm,
+  deny /etc/gshadow rwlkm,
+  deny /var/log/stratabox/** rwlkm,
+  deny /run/stratabox/** rwlkm,
+  deny /**/aether.sock rwlkm,
+  deny /**/aether.log rwlkm,
+  deny /**/chronus.sock rwlkm,
+  deny /**/chronus.log rwlkm,
+}

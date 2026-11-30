@@ -1,0 +1,209 @@
+# ==============================================================================
+# StrataBox Control Plane Nginx Ingress Controller Templates (TLS 1.3)
+# ==============================================================================
+# Security & Stability Controls Enforced at Public Ingress (aligned with Doc 01 §2.2
+# and `crates/stratabox-proto/src/routes.rs`):
+# 1. [SECURITY CRITICAL — Mitigates GAP-P0-02]:
+#    Returns HTTP 403 JSON on public ingress for internal / unauthenticated routes:
+#      - `/v1/watcher/*`     (fleet view & edge registration — SSRF/hijack risk!)
+#      - `/v1/placement/*`   (internal placement selector)
+#      - `/v1/iam/authorize` (direct call can exhaust IAM quota reservations!)
+#      - `/v1/iam/internal/*`
+#      - `/metrics`          (Prometheus exposition is cluster-internal only)
+# 2. Streaming Layer Uploads & OCI Imports (`/v1/layers/upload`, `/v1/layers/import_oci`):
+#    Dedicated exact-match Ingress with `proxy-body-size: "0"`, zero buffering, and
+#    `660s` timeouts covering `LAYER_IMPORT_TIMEOUT = 600s` (`crates/stratabox-control/src/apiserver/`).
+# 3. Cluster-Wide Fan-Out Protection (`GET`/`DELETE` on `/v1/sandboxes`, `/v1/layers`,
+#    `/v1/snapshots`) WITHOUT rate-limiting `POST /v1/sandboxes` creation bursts!
+#
+# Prerequisite on `ingress-nginx-controller` ConfigMap (`ingress-nginx/ingress-nginx-controller`):
+#   data:
+#     allow-snippet-annotations: "true"
+#     ssl-protocols: "TLSv1.3"
+#     http-snippet: |
+#       # Map only GET/DELETE fan-out requests to a rate-limit key; POST maps to ""
+#       # so `POST /v1/sandboxes` bursts are NEVER throttled!
+#       map $request_method $stratabox_fanout_limit_key {
+#         GET     $http_authorization;
+#         DELETE  $http_authorization;
+#         default "";
+#       }
+#       limit_req_zone $stratabox_fanout_limit_key zone=stratabox_fanout:20m rate=5r/s;
+---
+# 1. Primary Control Plane API Ingress (64 MiB RPC cap + 403 internal-route block)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stratabox-control-api
+  namespace: stratabox-control
+  labels:
+    app.kubernetes.io/name: stratabox-control
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: stratabox
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTP"
+    # Match `MAX_RPC_FRAME_BYTES` (64 MiB, `crates/stratabox-control/src/apiserver/`).
+    nginx.ingress.kubernetes.io/proxy-body-size: "64m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "5"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "180"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "180"
+    # Never retry non-idempotent POST requests on upstream timeout; only fail over on connect error.
+    nginx.ingress.kubernetes.io/proxy-next-upstream: "error"
+    # [SECURITY CRITICAL] Explicitly deny internal control-plane routes from public ingress.
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      if ($uri ~* "^/v1/(watcher|placement)/") {
+        default_type application/json;
+        return 403 '{"code":"FORBIDDEN","message":"internal control-plane route blocked at ingress"}';
+      }
+      if ($uri ~* "^/v1/iam/(authorize|internal/)") {
+        default_type application/json;
+        return 403 '{"code":"FORBIDDEN","message":"internal IAM route blocked at ingress"}';
+      }
+      if ($uri = "/metrics") {
+        default_type application/json;
+        return 403 '{"code":"FORBIDDEN","message":"metrics endpoint is cluster-internal only"}';
+      }
+    # Defense-in-depth server-level location priority for internal routes & TLS 1.3 preference.
+    nginx.ingress.kubernetes.io/server-snippet: |
+      location ~ ^/v1/(watcher|placement)/ {
+        default_type application/json;
+        return 403 '{"code":"FORBIDDEN","message":"internal control-plane route blocked at ingress"}';
+      }
+      location = /v1/iam/authorize {
+        default_type application/json;
+        return 403 '{"code":"FORBIDDEN","message":"internal IAM authorize route blocked at ingress"}';
+      }
+      location ^~ /v1/iam/internal/ {
+        default_type application/json;
+        return 403 '{"code":"FORBIDDEN","message":"internal IAM route blocked at ingress"}';
+      }
+      location = /metrics {
+        default_type application/json;
+        return 403 '{"code":"FORBIDDEN","message":"metrics endpoint is cluster-internal only"}';
+      }
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - stratabox.example.internal
+      secretName: stratabox-ingress-tls
+  rules:
+    - host: stratabox.example.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+---
+# 2. Streaming Layer Upload & OCI Import Ingress (unlimited body, zero buffering, 660s timeout)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stratabox-control-layers-stream
+  namespace: stratabox-control
+  labels:
+    app.kubernetes.io/name: stratabox-control
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: stratabox
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTP"
+    # Multi-GiB tarballs stream O(1) RAM directly to Edge; disable body cap & proxy buffering.
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "5"
+    # Covers `LAYER_IMPORT_TIMEOUT = 600s` (`crates/stratabox-control/src/apiserver/`) + 60s margin.
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "660"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "660"
+    nginx.ingress.kubernetes.io/proxy-next-upstream: "error"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - stratabox.example.internal
+      secretName: stratabox-ingress-tls
+  rules:
+    - host: stratabox.example.internal
+      http:
+        paths:
+          - path: /v1/layers/upload
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+          - path: /v1/layers/import_oci
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+---
+# 3. Cluster-Wide Fan-Out Collection Endpoints (GET/DELETE-only rate limit; POST exempt!)
+# Routes matched: `/v1/sandboxes`, `/v1/layers`, `/v1/snapshots` (`crates/stratabox-proto/src/routes.rs`).
+# Because `$stratabox_fanout_limit_key` maps `POST` to `""`, Nginx `limit_req` completely
+# bypasses `POST /v1/sandboxes` creation peaks while throttling `GET`/`DELETE` fan-out storms.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stratabox-control-fanout
+  namespace: stratabox-control
+  labels:
+    app.kubernetes.io/name: stratabox-control
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: stratabox
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTP"
+    nginx.ingress.kubernetes.io/proxy-body-size: "64m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "5"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "180"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "180"
+    nginx.ingress.kubernetes.io/proxy-next-upstream: "error"
+    # Activate after adding the `http-snippet` zone `stratabox_fanout` to
+    # `ingress-nginx-controller` ConfigMap (documented at top of this file).
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      limit_req zone=stratabox_fanout burst=15 nodelay;
+      limit_req_status 429;
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - stratabox.example.internal
+      secretName: stratabox-ingress-tls
+  rules:
+    - host: stratabox.example.internal
+      http:
+        paths:
+          - path: /v1/sandboxes
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+          - path: /v1/layers
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http
+          - path: /v1/snapshots
+            pathType: Exact
+            backend:
+              service:
+                name: stratabox-control
+                port:
+                  name: http

@@ -1,0 +1,277 @@
+{
+  "created_at_utc": "2026-11-30T04:06:33.227964+00:00",
+  "finished_at_utc": "2026-11-30T04:10:26.801211+00:00",
+  "prep_duration_s": 233.57,
+  "data_dir": "/opt/stratabox-loadgen/hf-track-ac",
+  "tracks": {
+    "a1_tir": {
+      "file": "/opt/stratabox-loadgen/hf-track-ac/track_a1_tir.jsonl",
+      "total_trajectories": 1300,
+      "total_turn_scripts": 1927,
+      "numina_trajectories": 1000,
+      "numina_cells": 1207,
+      "retool_trajectories": 300,
+      "retool_cells": 720
+    },
+    "a2_py_judge": {
+      "file": "/opt/stratabox-loadgen/hf-track-ac/track_a2_py_judge.jsonl",
+      "total_rollouts": 400,
+      "synthetic1_passing": 260,
+      "synthetic1_failing": 140,
+      "total_unit_tests": 3523
+    },
+    "a2_cpp_judge": {
+      "file": "/opt/stratabox-loadgen/hf-track-ac/track_a2_cpp_judge.jsonl",
+      "total_cpp_rollouts": 150,
+      "total_official_tests": 775,
+      "base_layer": "base/gcc-13"
+    },
+    "c1_microvm": {
+      "file": "/opt/stratabox-loadgen/hf-track-ac/track_c1_microvm.jsonl",
+      "total_trajectories": 230,
+      "terminalbench_trajectories": 200,
+      "cybergym_tasks": 30,
+      "selected_environments": [
+        {
+          "task_name": "adaptive-rejection-sampler",
+          "docker_image": "alexgshaw/adaptive-rejection-sampler:20251031",
+          "compressed_bytes": 29729019,
+          "layer_id": "base/tbench-adaptive-rejection-sampler",
+          "snapshot_id": "snap-tbench-adaptive-rejection-sampler"
+        },
+        {
+          "task_name": "bn-fit-modify",
+          "docker_image": "alexgshaw/bn-fit-modify:20251031",
+          "compressed_bytes": 262231215,
+          "layer_id": "base/tbench-bn-fit-modify",
+          "snapshot_id": "snap-tbench-bn-fit-modify"
+        },
+        {
+          "task_name": "break-filter-js-from-html",
+          "docker_image": "alexgshaw/break-filter-js-from-html:20251031",
+          "compressed_bytes": 382365840,
+          "layer_id": "base/tbench-break-filter-js-from-html",
+          "snapshot_id": "snap-tbench-break-filter-js-from-html"
+        },
+        {
+          "task_name": "build-cython-ext",
+          "docker_image": "alexgshaw/build-cython-ext:20251031",
+          "compressed_bytes": 303214315,
+          "layer_id": "base/tbench-build-cython-ext",
+          "snapshot_id": "snap-tbench-build-cython-ext"
+        }
+      ]
+    },
+    "c2_fullvm": {
+      "file": "/opt/stratabox-loadgen/hf-track-ac/track_c2_fullvm.jsonl",
+      "total_kbench_bugs": 40,
+      "base_layer": "base/gcc-13"
+    }
+  },
+  "layer_imports": [
+    {
+      "layer_id": "base/gcc-13",
+      "docker_image": "mirror.gcr.io/library/gcc:13-bookworm",
+      "method": "cli_shared_3fs",
+      "elapsed_s": 59.01
+    },
+    {
+      "layer_id": "base/tbench-adaptive-rejection-sampler",
+      "docker_image": "alexgshaw/adaptive-rejection-sampler:20251031",
+      "method": "cli_shared_3fs",
+      "elapsed_s": 5.07
+    },
+    {
+      "layer_id": "base/tbench-bn-fit-modify",
+      "docker_image": "alexgshaw/bn-fit-modify:20251031",
+      "method": "cli_shared_3fs",
+      "elapsed_s": 33.06
+    },
+    {
+      "layer_id": "base/tbench-break-filter-js-from-html",
+      "docker_image": "alexgshaw/break-filter-js-from-html:20251031",
+      "method": "cli_shared_3fs",
+      "elapsed_s": 48.69
+    },
+    {
+      "layer_id": "base/tbench-build-cython-ext",
+      "docker_image": "alexgshaw/build-cython-ext:20251031",
+      "method": "cli_shared_3fs",
+      "elapsed_s": 34.69
+    }
+  ],
+  "snapshot_seeds": [
+    {
+      "snapshot_id": "snap-tbench-adaptive-rejection-sampler",
+      "base_layer": "base/tbench-adaptive-rejection-sampler",
+      "advertised_edges": [
+        "edge-01",
+        "edge-02",
+        "edge-03",
+        "edge-04",
+        "edge-05"
+      ],
+      "edges": [
+        {
+          "edge_id": "edge-02",
+          "base_layer": "base/tbench-adaptive-rejection-sampler",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 3282.4
+        },
+        {
+          "edge_id": "edge-04",
+          "base_layer": "base/tbench-adaptive-rejection-sampler",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 3175.1
+        },
+        {
+          "edge_id": "edge-01",
+          "base_layer": "base/tbench-adaptive-rejection-sampler",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 3078.9
+        },
+        {
+          "edge_id": "edge-05",
+          "base_layer": "base/tbench-adaptive-rejection-sampler",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 3564.9
+        },
+        {
+          "edge_id": "edge-03",
+          "base_layer": "base/tbench-adaptive-rejection-sampler",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 3357.2
+        }
+      ]
+    },
+    {
+      "snapshot_id": "snap-tbench-bn-fit-modify",
+      "base_layer": "base/tbench-bn-fit-modify",
+      "advertised_edges": [
+        "edge-01",
+        "edge-02",
+        "edge-03",
+        "edge-04",
+        "edge-05"
+      ],
+      "edges": [
+        {
+          "edge_id": "edge-02",
+          "base_layer": "base/tbench-bn-fit-modify",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 6189.0
+        },
+        {
+          "edge_id": "edge-04",
+          "base_layer": "base/tbench-bn-fit-modify",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 6019.8
+        },
+        {
+          "edge_id": "edge-01",
+          "base_layer": "base/tbench-bn-fit-modify",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 6082.2
+        },
+        {
+          "edge_id": "edge-05",
+          "base_layer": "base/tbench-bn-fit-modify",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 6467.5
+        },
+        {
+          "edge_id": "edge-03",
+          "base_layer": "base/tbench-bn-fit-modify",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 6147.8
+        }
+      ]
+    },
+    {
+      "snapshot_id": "snap-tbench-break-filter-js-from-html",
+      "base_layer": "base/tbench-break-filter-js-from-html",
+      "advertised_edges": [
+        "edge-01",
+        "edge-02",
+        "edge-03",
+        "edge-04",
+        "edge-05"
+      ],
+      "edges": [
+        {
+          "edge_id": "edge-02",
+          "base_layer": "base/tbench-break-filter-js-from-html",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 8250.9
+        },
+        {
+          "edge_id": "edge-04",
+          "base_layer": "base/tbench-break-filter-js-from-html",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 8177.6
+        },
+        {
+          "edge_id": "edge-01",
+          "base_layer": "base/tbench-break-filter-js-from-html",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 8081.8
+        },
+        {
+          "edge_id": "edge-05",
+          "base_layer": "base/tbench-break-filter-js-from-html",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 8736.6
+        },
+        {
+          "edge_id": "edge-03",
+          "base_layer": "base/tbench-break-filter-js-from-html",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 8287.3
+        }
+      ]
+    },
+    {
+      "snapshot_id": "snap-tbench-build-cython-ext",
+      "base_layer": "base/tbench-build-cython-ext",
+      "advertised_edges": [
+        "edge-01",
+        "edge-02",
+        "edge-03",
+        "edge-04",
+        "edge-05"
+      ],
+      "edges": [
+        {
+          "edge_id": "edge-02",
+          "base_layer": "base/tbench-build-cython-ext",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 6494.5
+        },
+        {
+          "edge_id": "edge-04",
+          "base_layer": "base/tbench-build-cython-ext",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 6516.4
+        },
+        {
+          "edge_id": "edge-01",
+          "base_layer": "base/tbench-build-cython-ext",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 6550.7
+        },
+        {
+          "edge_id": "edge-05",
+          "base_layer": "base/tbench-build-cython-ext",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 6872.7
+        },
+        {
+          "edge_id": "edge-03",
+          "base_layer": "base/tbench-build-cython-ext",
+          "guest_kernel": "7.0.0-stratabox-microvm",
+          "seed_ms": 6511.8
+        }
+      ]
+    }
+  ]
+}

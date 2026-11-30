@@ -1,0 +1,37 @@
+# StrataBox Single-Node Dev / Validation Overlay (K3s / Kind-baremetal / single Linux host).
+#
+# Quick start:
+#   kubectl apply -k deploy/k8s/overlays/dev-single-node
+#
+# Behavior:
+# - Uses core Kubernetes APIs only (does NOT require Prometheus Operator CRDs; uncomment
+#   `../../base/monitoring` below if kube-prometheus-stack is installed).
+# - Includes a dev-only `stratabox-control-secrets` Secret (`secret-dev.yaml`).
+# - Relaxes scheduling on `stratabox-edge-container` so it runs on a single-node cluster
+#   without dedicated multi-pool labels/taints, while keeping `stratabox-edge-microvm`
+#   gated on `stratabox.io/pool=microvm` so container and microvm DaemonSets never fight
+#   over hostPort 19080 on the same host.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - secret-dev.yaml
+  # Uncomment if Prometheus Operator CRDs (`ServiceMonitor`/`PrometheusRule`) are installed:
+  # - ../../base/monitoring
+
+# Unified GHCR platform images (`ghcr.io/stratabox/stratabox-{control,edge}`).
+# When loading locally built images into Kind/K3s without pushing, keep `imagePullPolicy: IfNotPresent`
+# (already set in dev patches) and tag local builds as `ghcr.io/stratabox/stratabox-{control,edge}:dev`.
+images:
+  - name: ghcr.io/stratabox/stratabox-control
+    newName: ghcr.io/stratabox/stratabox-control
+    newTag: dev
+  - name: ghcr.io/stratabox/stratabox-edge
+    newName: ghcr.io/stratabox/stratabox-edge
+    newTag: dev
+
+patches:
+  - path: patch-control-dev.yaml
+  - path: patch-edge-container-dev.yaml
+  - path: patch-ingress-dev.yaml

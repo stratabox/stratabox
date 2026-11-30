@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stratabox-control-config
+  namespace: stratabox-control
+  labels:
+    app.kubernetes.io/name: stratabox-control
+    app.kubernetes.io/component: control-plane
+    app.kubernetes.io/part-of: stratabox
+data:
+  # Native global CLI/env log format (`--log-format json` / `STRATABOX_LOG_FORMAT`, crates/stratabox-daemon/src/ops_cli/).
+  STRATABOX_LOG_FORMAT: "json"
+  # Tracing EnvFilter controlling Control Plane & Tower HTTP access logs.
+  RUST_LOG: "info,stratabox_control=info,tower_http=info"
+  # Interpolated into `stratabox control --poll-interval-ms=$(STRATABOX_POLL_INTERVAL_MS)`.
+  # Watcher heartbeat timeout is automatically computed as max(3s, 3 * poll_interval_ms).
+  STRATABOX_POLL_INTERVAL_MS: "1000"
+  # Interpolated into `stratabox control --placement-k=$(STRATABOX_PLACEMENT_K)`.
+  # Power-of-k-Choices sampling count (k >= 1).
+  STRATABOX_PLACEMENT_K: "2"

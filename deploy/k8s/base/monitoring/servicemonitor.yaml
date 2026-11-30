@@ -1,0 +1,62 @@
+# Prometheus Operator ServiceMonitors for StrataBox Control Plane & Edge Fleet.
+#
+# - `stratabox-control`: scrapes `Service/stratabox-control` (`stratabox-control` ns)
+#   on named port `http` (`:18080`), path `/metrics` (`crates/stratabox-control/src/metrics.rs`).
+# - `stratabox-edge`: scrapes headless `Service/stratabox-edge-headless` (`stratabox-edge` ns)
+#   on named port `edge-gw` (`:19080` -> `127.0.0.1:19001`), path `/metrics`
+#   (`crates/stratabox-edge/src/metrics.rs::render_prometheus_metrics`).
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: stratabox-control
+  namespace: stratabox-control
+  labels:
+    app.kubernetes.io/name: stratabox-control
+    app.kubernetes.io/component: monitoring
+    app.kubernetes.io/part-of: stratabox
+    # Match kube-prometheus-stack default release selector if configured; override in overlay.
+    release: kube-prometheus-stack
+spec:
+  jobLabel: app.kubernetes.io/name
+  namespaceSelector:
+    matchNames:
+      - stratabox-control
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stratabox-control
+      app.kubernetes.io/component: control-plane
+  endpoints:
+    - port: http
+      path: /metrics
+      scheme: http
+      interval: 15s
+      scrapeTimeout: 10s
+      honorLabels: true
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: stratabox-edge
+  namespace: stratabox-edge
+  labels:
+    app.kubernetes.io/name: stratabox-edge
+    app.kubernetes.io/component: monitoring
+    app.kubernetes.io/part-of: stratabox
+    release: kube-prometheus-stack
+spec:
+  jobLabel: app.kubernetes.io/name
+  namespaceSelector:
+    matchNames:
+      - stratabox-edge
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stratabox-edge
+      app.kubernetes.io/component: edge-runtime
+  endpoints:
+    - port: edge-gw
+      path: /metrics
+      scheme: http
+      interval: 15s
+      scrapeTimeout: 10s
+      honorLabels: true

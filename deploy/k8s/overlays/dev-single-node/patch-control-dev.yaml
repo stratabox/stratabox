@@ -1,0 +1,47 @@
+# Dev-single-node Control Plane tuning: faster 500ms Watcher poll & modest resource footprint.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stratabox-control-config
+  namespace: stratabox-control
+data:
+  STRATABOX_LOG_FORMAT: "json"
+  RUST_LOG: "info,stratabox_control=debug,tower_http=info"
+  STRATABOX_POLL_INTERVAL_MS: "500"
+  STRATABOX_PLACEMENT_K: "2"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stratabox-control
+  namespace: stratabox-control
+spec:
+  replicas: 1
+  template:
+    spec:
+      containers:
+        - name: stratabox-control
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+# Expose Control Plane via NodePort 30080 on single-node dev clusters when no Ingress is used.
+apiVersion: v1
+kind: Service
+metadata:
+  name: stratabox-control
+  namespace: stratabox-control
+spec:
+  type: NodePort
+  ports:
+    - name: http
+      port: 18080
+      targetPort: http
+      nodePort: 30080
+      protocol: TCP

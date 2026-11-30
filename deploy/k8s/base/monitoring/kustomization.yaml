@@ -1,0 +1,7 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Requires Prometheus Operator CRDs (`monitoring.coreos.com/v1`: ServiceMonitor, PrometheusRule).
+resources:
+  - servicemonitor.yaml
+  - prometheusrule.yaml

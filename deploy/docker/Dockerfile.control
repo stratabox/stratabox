@@ -1,0 +1,66 @@
+# syntax=docker/dockerfile:1.7
+# StrataBox Control Plane (stateless IAM + Watcher + PlacementEngine + ApiServer)
+# Published image: ghcr.io/stratabox/stratabox-control
+# Build from repository root:
+#   docker build -f deploy/docker/Dockerfile.control -t ghcr.io/stratabox/stratabox-control:latest .
+
+ARG RUST_IMAGE=rust:1-bookworm
+ARG RUNTIME_IMAGE=debian:bookworm-slim
+
+# ------------------------------------------------------------------------------
+# Stage 1: Build release stratabox & stratabox-daemon binaries
+# ------------------------------------------------------------------------------
+FROM ${RUST_IMAGE} AS builder
+
+WORKDIR /src
+
+# Copy workspace manifests and crate sources
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+
+# Aligned with Makefile `build-daemon` target:
+# produces `target/release/stratabox` and `target/release/stratabox-daemon`
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    cargo build --locked --release -p stratabox-daemon \
+    && test -x target/release/stratabox \
+    && test -x target/release/stratabox-daemon \
+    && strip target/release/stratabox target/release/stratabox-daemon
+
+# ------------------------------------------------------------------------------
+# Stage 2: Minimal non-root runtime (UID/GID 10001, distroless-like surface)
+# Contains ONLY stratabox/stratabox-daemon binaries and ca-certificates
+# ------------------------------------------------------------------------------
+FROM ${RUNTIME_IMAGE} AS runtime
+
+LABEL org.opencontainers.image.title="stratabox-control" \
+      org.opencontainers.image.description="StrataBox stateless Control Plane (IAM + Watcher + PlacementEngine + ApiServer)" \
+      org.opencontainers.image.source="https://github.com/stratabox/stratabox" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libsqlite3-0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 --system stratabox \
+    && useradd --uid 10001 --gid 10001 --system --no-create-home --shell /usr/sbin/nologin stratabox \
+    && mkdir -p /run/stratabox-control \
+    && chown 10001:10001 /run/stratabox-control
+
+COPY --from=builder --chmod=0755 /src/target/release/stratabox /usr/local/bin/stratabox
+COPY --from=builder --chmod=0755 /src/target/release/stratabox-daemon /usr/local/bin/stratabox-daemon
+
+# Environment variables parsed by crates/stratabox-daemon/src/ops_cli/
+ENV STRATABOX_LOG_FORMAT=json \
+    RUST_LOG=info,stratabox_control=info
+
+EXPOSE 18080
+
+# Non-root numeric UID:GID for Kubernetes PSA `restricted` & runAsNonRoot compatibility
+USER 10001:10001
+
+# Pure bash /dev/tcp probe against GET /healthz without shipping curl/wget in the minimal image
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+    CMD ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${STRATABOX_HEALTHZ_PORT:-18080} && printf 'GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q '200'"]
+
+ENTRYPOINT ["/usr/local/bin/stratabox-daemon"]
+CMD ["control", "--listen", "0.0.0.0:18080"]

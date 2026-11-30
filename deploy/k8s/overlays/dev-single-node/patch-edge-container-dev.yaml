@@ -1,0 +1,73 @@
+# Dev-single-node Container Edge tuning:
+# - Relaxes `stratabox.io/role` & `stratabox.io/pool` nodeSelectors so a single-node K3s/Kind
+#   host schedules `stratabox-edge-container` immediately.
+# - Tolerates control-plane taints common on single-node clusters.
+# - Uses modest sandbox capacity limits and a shorter 60s drain timeout for fast dev iteration.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: stratabox-edge-container
+  namespace: stratabox-edge
+spec:
+  template:
+    spec:
+      terminationGracePeriodSeconds: 90
+      nodeSelector:
+        stratabox.io/role: null
+        stratabox.io/pool: null
+      tolerations:
+        - key: stratabox.io/edge
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/master
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: stratabox-edge
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: STRATABOX_MAX_SANDBOXES
+              value: "32"
+            - name: STRATABOX_MEMORY_MB
+              value: "8192"
+            - name: STRATABOX_CPU_CORES
+              value: "4"
+            - name: STRATABOX_PIDS_MAX
+              value: "256"
+            - name: STRATABOX_DRAIN_TIMEOUT_SECS
+              value: "60"
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "4"
+              memory: 4Gi
+        - name: edge-gateway
+          env:
+            - name: STRATABOX_DRAIN_TIMEOUT_SECS
+              value: "75"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+        - name: orphan-gc
+          env:
+            - name: STRATABOX_ORPHAN_GC_MODE
+              value: "dry-run"
+            - name: STRATABOX_ORPHAN_GC_INTERVAL_SECS
+              value: "300"
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi

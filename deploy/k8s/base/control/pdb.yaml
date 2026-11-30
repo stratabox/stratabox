@@ -1,0 +1,18 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: stratabox-control
+  namespace: stratabox-control
+  labels:
+    app.kubernetes.io/name: stratabox-control
+    app.kubernetes.io/component: control-plane
+    app.kubernetes.io/part-of: stratabox
+spec:
+  # Note: Using `maxUnavailable: 1` avoids blocking voluntary node drains while
+  # `replicas: 1` in Phase 1 (GAP-P0-01 in-memory IAM), and automatically enforces
+  # `>= 2` available pods once scaled to `replicas: 3` in Phase 2 multi-active mode.
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stratabox-control
+      app.kubernetes.io/component: control-plane

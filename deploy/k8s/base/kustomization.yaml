@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Core StrataBox Kubernetes base (standard Kubernetes APIs only; works on any cluster).
+# Production overlays (e.g. overlays/prod-baremetal-k8s) additionally compose `./monitoring`
+# for Prometheus Operator `ServiceMonitor` and `PrometheusRule` CRDs.
+resources:
+  - namespaces.yaml
+  - control
+  - edge

@@ -1,0 +1,167 @@
+# syntax=docker/dockerfile:1.7
+# StrataBox Edge Runtime Daemon (Container + FnCall + MicroVM Firecracker + FullVM QEMU)
+# Published image: ghcr.io/stratabox/stratabox-edge
+# Build from repository root:
+#   docker build -f deploy/docker/Dockerfile.edge -t ghcr.io/stratabox/stratabox-edge:latest .
+#
+# Optional: bake Firecracker & matching jailer directly into the image instead of
+# mounting from hostPath /var/lib/stratabox/store/firecracker:
+#   docker build -f deploy/docker/Dockerfile.edge \
+#     --build-arg INSTALL_FIRECRACKER=true \
+#     --build-arg FIRECRACKER_VERSION=v1.18.0 \
+#     -t ghcr.io/stratabox/stratabox-edge:latest .
+
+ARG RUST_IMAGE=rust:1-bookworm
+ARG RUNTIME_IMAGE=ubuntu:24.04
+
+# ------------------------------------------------------------------------------
+# Stage 1: Build release stratabox/stratabox-daemon AND 100% static musl stratabox-agent
+# ------------------------------------------------------------------------------
+FROM ${RUST_IMAGE} AS builder
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ARG MUSL_TARGET=x86_64-unknown-linux-musl
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        binutils \
+        gcc \
+        musl-tools \
+        pkg-config \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add "${MUSL_TARGET}"
+
+WORKDIR /src
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+
+# Aligned with Makefile `build`, `build-daemon`, and `build-agent`:
+# - target/release/stratabox
+# - target/release/stratabox-daemon
+# - target/x86_64-unknown-linux-musl/release/stratabox-agent (strictly 0 PT_INTERP, 0 DT_NEEDED)
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    cargo build --locked --release -p stratabox-daemon \
+    && CC_x86_64_unknown_linux_musl=gcc cargo build --locked --release \
+        --target "${MUSL_TARGET}" -p stratabox-agent \
+    && AGENT_BIN="target/${MUSL_TARGET}/release/stratabox-agent" \
+    && test -x target/release/stratabox \
+    && test -x target/release/stratabox-daemon \
+    && test -x "${AGENT_BIN}" \
+    && strip target/release/stratabox target/release/stratabox-daemon "${AGENT_BIN}" \
+    && if readelf -l "${AGENT_BIN}" | grep -q "INTERP"; then \
+         echo "ERROR: ${AGENT_BIN} has a PT_INTERP dynamic loader segment (not static)!" >&2; \
+         exit 1; \
+       fi \
+    && if readelf -d "${AGENT_BIN}" 2>/dev/null | grep -q "(NEEDED)"; then \
+         echo "ERROR: ${AGENT_BIN} has DT_NEEDED shared library dependencies!" >&2; \
+         exit 1; \
+       fi \
+    && echo "PASS: ${AGENT_BIN} is 100% statically linked (0 PT_INTERP, 0 DT_NEEDED)"
+
+# ------------------------------------------------------------------------------
+# Stage 2: Ubuntu 24.04 Edge Runtime (privileged DaemonSet on dedicated K8s Edge nodes)
+# ------------------------------------------------------------------------------
+FROM ${RUNTIME_IMAGE} AS runtime
+
+LABEL org.opencontainers.image.title="stratabox-edge" \
+      org.opencontainers.image.description="StrataBox Edge Runtime Daemon (Container, FnCall, MicroVM Firecracker, FullVM QEMU)" \
+      org.opencontainers.image.source="https://github.com/stratabox/stratabox" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG INSTALL_FIRECRACKER=false
+ARG FIRECRACKER_VERSION=v1.18.0
+ARG FIRECRACKER_ARCH=x86_64
+
+# Install production runtime tools required by StrataBox storage, sandbox, network, and VM stacks:
+# - erofs-utils (mkfs.erofs), e2fsprogs (mkfs.ext4), xfsprogs (xfs_info/xfs_quota)
+# - nftables (nft), iproute2 (ip), util-linux (flock/mount/findmnt/nsenter), procps, kmod
+# - apparmor (apparmor_parser), qemu-system-x86 (qemu-system-x86_64), qemu-utils (qemu-img)
+# - busybox-static & python3 (base:default rootfs bootstrap + static /.stratabox/bin/sh + FnCall pool)
+# - ca-certificates, curl, jq, binutils (readelf)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        apparmor \
+        binutils \
+        busybox-static \
+        ca-certificates \
+        curl \
+        e2fsprogs \
+        erofs-utils \
+        iproute2 \
+        jq \
+        kmod \
+        nftables \
+        procps \
+        python3 \
+        qemu-system-x86 \
+        qemu-utils \
+        util-linux \
+        xfsprogs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Optionally bake matching Firecracker & jailer binaries at build time.
+# When INSTALL_FIRECRACKER=false (default for air-gapped / host-managed kernel setups),
+# mount host /var/lib/stratabox/store/firecracker containing matching {firecracker,jailer,vmlinux,modules/}.
+RUN if [ "${INSTALL_FIRECRACKER}" = "true" ]; then \
+      set -euo pipefail; \
+      tmp_dir="$(mktemp -d)"; \
+      url="https://github.com/firecracker-microvm/firecracker/releases/download/${FIRECRACKER_VERSION}/firecracker-${FIRECRACKER_VERSION}-${FIRECRACKER_ARCH}.tgz"; \
+      curl -fsSL "${url}" -o "${tmp_dir}/firecracker.tgz"; \
+      tar -xzf "${tmp_dir}/firecracker.tgz" -C "${tmp_dir}"; \
+      rel_dir="${tmp_dir}/release-${FIRECRACKER_VERSION}-${FIRECRACKER_ARCH}"; \
+      install -m 0755 "${rel_dir}/firecracker-${FIRECRACKER_VERSION}-${FIRECRACKER_ARCH}" /usr/local/bin/firecracker; \
+      install -m 0755 "${rel_dir}/jailer-${FIRECRACKER_VERSION}-${FIRECRACKER_ARCH}" /usr/local/bin/jailer; \
+      fc_ver="$(/usr/local/bin/firecracker --version | head -n1 | awk '{print $2}')"; \
+      jl_ver="$(/usr/local/bin/jailer --version | head -n1 | awk '{print $2}')"; \
+      if [ "${fc_ver}" != "${jl_ver}" ]; then \
+        echo "ERROR: firecracker (${fc_ver}) != jailer (${jl_ver}) version mismatch!" >&2; \
+        exit 1; \
+      fi; \
+      rm -rf "${tmp_dir}"; \
+    fi
+
+# Pre-create standard K8s hostPath / emptyDir mount points and config directories
+RUN mkdir -p \
+        /etc/apparmor.d \
+        /etc/nftables.d \
+        /run/stratabox \
+        /usr/local/libexec \
+        /var/lib/stratabox/runtime \
+        /var/lib/stratabox/store/firecracker \
+        /var/lib/stratabox/store/jl \
+        /var/run/stratabox-drain
+
+# Copy compiled StrataBox binaries (paths match Makefile build artifacts)
+COPY --from=builder --chmod=0755 /src/target/release/stratabox /usr/local/bin/stratabox
+COPY --from=builder --chmod=0755 /src/target/release/stratabox-daemon /usr/local/bin/stratabox-daemon
+COPY --from=builder --chmod=0755 /src/target/x86_64-unknown-linux-musl/release/stratabox-agent /usr/local/bin/stratabox-agent
+
+# Copy entrypoint, preflight gate, orphan GC, AppArmor profile, and split nftables guards
+# so initContainers (preflight) and in-Pod sidecars (orphan-gc) reuse this single Edge image.
+COPY --chmod=0755 deploy/docker/edge-entrypoint.sh /usr/local/bin/edge-entrypoint.sh
+COPY --chmod=0755 deploy/k8s/node-prep/stratabox-edge-preflight.sh /usr/local/libexec/stratabox-edge-preflight.sh
+COPY --chmod=0750 deploy/k8s/node-prep/stratabox-orphan-gc.sh /usr/local/sbin/stratabox-orphan-gc.sh
+COPY --chmod=0644 deploy/k8s/node-prep/stratabox-host-guard.nft /etc/nftables.d/stratabox-host-guard.nft
+COPY --chmod=0644 deploy/k8s/node-prep/stratabox-mgmt-guard.nft /etc/nftables.d/stratabox-mgmt-guard.nft
+COPY --chmod=0644 deploy/k8s/node-prep/stratabox-sandbox.apparmor /etc/apparmor.d/stratabox-sandbox
+
+# Environment variables parsed by crates/stratabox-daemon/src/ops_cli/ & bootstrap/.
+# Note: STRATABOX_VM_IMAGE_ALLOWLIST_DIRS is intentionally unset (default-deny for FullVm host disk paths, GAP-P0-03).
+# MicroVM DaemonSets explicitly enforce STRATABOX_FIRECRACKER_JAILER_MODE=required and --firecracker-jailer-mode required.
+ENV STRATABOX_LOG_FORMAT=json \
+    RUST_LOG=info,stratabox_edge=info,stratabox_sandbox=info \
+    STRATABOX_AGENT_BIN=/usr/local/bin/stratabox-agent
+
+EXPOSE 19001
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --retries=3 \
+    CMD ["curl", "-fsS", "--max-time", "2", "http://127.0.0.1:19001/v1/edge/heartbeat"]
+
+ENTRYPOINT ["/usr/local/bin/edge-entrypoint.sh"]
+CMD ["edge"]

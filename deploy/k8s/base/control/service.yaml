@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: stratabox-control
+  namespace: stratabox-control
+  labels:
+    app.kubernetes.io/name: stratabox-control
+    app.kubernetes.io/component: control-plane
+    app.kubernetes.io/part-of: stratabox
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "18080"
+    prometheus.io/path: "/metrics"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: stratabox-control
+    app.kubernetes.io/component: control-plane
+  ports:
+    - name: http
+      port: 18080
+      targetPort: http
+      protocol: TCP

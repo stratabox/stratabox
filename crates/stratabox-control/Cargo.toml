@@ -1,0 +1,27 @@
+[package]
+name = "stratabox-control"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Stateless cluster control plane: nested IAM, Watcher fleet poller, Placement Engine (Power-of-k + in-flight overlay), and O(1) ApiServer"
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+dashmap.workspace = true
+futures.workspace = true
+libc.workspace = true
+parking_lot.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+stratabox-proto = { workspace = true, features = ["axum"] }
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+uuid.workspace = true

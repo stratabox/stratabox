@@ -1,0 +1,34 @@
+# Production Control Plane sizing & Phase 1/2 rollout controls.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stratabox-control-config
+  namespace: stratabox-control
+data:
+  STRATABOX_LOG_FORMAT: "json"
+  RUST_LOG: "info,stratabox_control=info,tower_http=info"
+  STRATABOX_POLL_INTERVAL_MS: "1000"
+  STRATABOX_PLACEMENT_K: "2"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stratabox-control
+  namespace: stratabox-control
+spec:
+  # Phase 1 (GAP-P0-01 in-memory IAM): keep `replicas: 1` (single-active + fast recovery).
+  # Phase 2 (after PostgreSQL HA + Redis IAM lands): bump `replicas: 3` and HPA `minReplicas: 3, maxReplicas: 12`.
+  replicas: 1
+  template:
+    spec:
+      containers:
+        - name: stratabox-control
+          imagePullPolicy: Always
+          resources:
+            requests:
+              cpu: "2"
+              memory: 4Gi
+            limits:
+              cpu: "8"
+              memory: 16Gi
