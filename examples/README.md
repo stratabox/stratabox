@@ -20,6 +20,22 @@ Every example in this directory runs **out of the box in self-contained mode**: 
 
 ---
 
+## Official Hugging Face `hf://` EROFS Dataset Packers & Boot Demos
+
+All five official Hugging Face EROFS benchmark repositories (`2,675` total tasks, `3,878` contiguous 5-file layers) have reproducible packers and live `hf://` HTTP Range boot verification scripts directly under `examples/`:
+
+| Public HF EROFS Repo | Tasks | Logical -> EROFS | Cold-Boot Saved | Packer Script | Live `hf://` Boot Demo |
+| :--- | ---: | :---: | :---: | :--- | :--- |
+| [`stratabox/swebench-verified-erofs`](https://huggingface.co/datasets/stratabox/swebench-verified-erofs) | **500** | `1,278.6 -> 105.5 GiB` (`12.12x`) | `99.64%` (`50` sbxs) | [`swebench_pack_3layer.py`](swebench_pack_3layer.py) | [`swebench_50_boot_demo.py`](swebench_50_boot_demo.py) |
+| [`stratabox/swebench-multilingual-erofs`](https://huggingface.co/datasets/stratabox/swebench-multilingual-erofs) | **300** | `481.7 -> 457.2 GiB` (`1.05x`) | `98.10%` (`32` sbxs) | [`swebench_multilingual_pack.py`](swebench_multilingual_pack.py) | [`swebench_multilingual_boot_demo.py`](swebench_multilingual_boot_demo.py) |
+| [`stratabox/swebench-pro-erofs`](https://huggingface.co/datasets/stratabox/swebench-pro-erofs) | **731** | `2,078.4 -> 2,072.2 GiB` (`1.003x`) | `98.86%` (`30` sbxs) | [`swebench_pro_pack.py`](swebench_pro_pack.py) | [`swebench_pro_boot_demo.py`](swebench_pro_boot_demo.py) |
+| [`stratabox/livecodebench-erofs`](https://huggingface.co/datasets/stratabox/livecodebench-erofs) | **1,055** | `1,409.5 -> 9.72 GiB` (`144.95x`) | `99.90%` (`50` sbxs) | [`livecodebench_pack.py`](livecodebench_pack.py) | [`livecodebench_boot_demo.py`](livecodebench_boot_demo.py) |
+| [`stratabox/terminal-bench-erofs`](https://huggingface.co/datasets/stratabox/terminal-bench-erofs) | **89** | `81.6 -> 80.0 GiB` (`1.02x`) | `99.08%` (`25` sbxs) | [`terminal_bench_pack.py`](terminal_bench_pack.py) | [`terminal_bench_boot_demo.py`](terminal_bench_boot_demo.py) |
+
+Run any boot demo against a local `stratabox cluster --edges 1` launched with `STRATABOX_REMOTE_URI="hf://datasets/stratabox/<repo>"` (and optional `HF_ENDPOINT="https://hf-mirror.com"`).
+
+---
+
 ## Prerequisites
 
 From the repository root:

@@ -17,42 +17,55 @@
 
 [English](README.md) | [简体中文](README_CN.md) | [官方网站](https://stratabox.github.io/)
 
-[零配置 `hf://` 演示](#零配置-hugging-face-http-range-直连启动-50-个-swe-bench-沙箱) · [实测基准](#实测性能基准) · [20 行上手](#20-行代码体验核心能力) · [方案对比](#与其他方案对比) · [生态集成与 SDK](#生态集成与官方-sdk) · [系统架构](#系统架构与核心能力) · [快速开始](#快速开始) · [实战示例](#实战示例)
+[零配置 `hf://` 演示](#零配置-hugging-face-http-range-直连启动五大智能体评测基准) · [实测基准](#实测性能基准) · [20 行上手](#20-行代码体验核心能力) · [方案对比](#与其他方案对比) · [生态集成与 SDK](#生态集成与官方-sdk) · [系统架构](#系统架构与核心能力) · [快速开始](#快速开始) · [实战示例](#实战示例)
 
 </div>
 
 ---
 
-## 零配置 Hugging Face HTTP `Range` 直连启动 50 个 SWE-bench 沙箱
+## 零配置 Hugging Face HTTP `Range` 直连启动五大智能体评测基准
 
 <div align="center">
   <img src="docs/assets/swebench-50-boot.gif" alt="基于零配置 hf:// HTTP Range 冷启动 50 个 SWE-bench Verified 沙箱" width="100%" />
 </div>
 
-仅需一行环境变量即可将 StrataBox 直接挂载至公开 Hugging Face Hub 数据集——**无需本地 Docker 守护进程、无需配置 S3 密钥、无需预拉取上百 GiB 镜像**。在公开数据集 [`stratabox/swebench-erofs`](https://huggingface.co/datasets/stratabox/swebench-erofs)（涵盖 `princeton-nlp/SWE-bench_Verified` 中 `django/django`、`pytest-dev/pytest`、`sympy/sympy` 共 `180` 个真实评测任务）上，三层可组合 EROFS 去重（`swebench/base:ubuntu22` + 共享 Conda 工具链 `swebench/tk:*` + 单任务代码仓 `swebench/ws:*`）将 **`369.8 GiB`** 逻辑镜像体积压缩 **`14.74x`** 至 **`25.1 GiB`**；从空缓存经公网 `https://huggingface.co` HTTP `Range`（`206 Partial Content`）并发冷启动 **50 个沙箱**并完成 `pytest` 与 `/testbed` 源码校验，实际网络拉取仅 **`166.0 MiB` / `103.1 GiB`（节省 `99.84%` 带宽）**，50 个并发存活容器宿主机内存增量仅 **`~1,702 MiB`**（局域网 / 本地 HTTP Range 镜像源下冷启动耗时 `9.7s`）：
+仅需一行环境变量即可将 StrataBox 直接挂载至公开 Hugging Face Hub EROFS 数据集——**无需本地 Docker 守护进程、无需配置 S3 密钥、无需预拉取上百 GiB 镜像**。官方在 Hugging Face 发布了 **5 套连续 256 KiB EROFS 公开数据集**，完整覆盖 **`2,675` 个真实评测任务**（`5.20 TiB` 逻辑镜像总集 -> `2.66 TiB` 连续 EROFS，经 HTTP `Range` `206 Partial Content` 冷启动实测节省 **`98.1%–99.9%`** 网络带宽）：
+
+| Hugging Face EROFS 数据集 | 上游公开基准 | 任务数 | 分层结构（`base`+`tk`+`ws`） | 逻辑体积 -> EROFS（去重比） | 实测 `hf://` 冷启动带宽节省 |
+| :--- | :--- | ---: | ---: | :---: | :--- |
+| [`stratabox/swebench-verified-erofs`](https://huggingface.co/datasets/stratabox/swebench-verified-erofs) | `princeton-nlp/SWE-bench_Verified`（12 仓库） | **500** | `1 + 80 + 500` | `1,278.6 -> 105.5 GiB`（**12.12x**） | **50** 沙箱：`558.5 MiB` / `151.5 GiB`（**省 99.64%**） |
+| [`stratabox/swebench-multilingual-erofs`](https://huggingface.co/datasets/stratabox/swebench-multilingual-erofs) | `SWE-bench/SWE-bench_Multilingual`（41 仓库 / 9 语言） | **300** | `300 + 0 + 300` | `481.7 -> 457.2 GiB`（`1.05x`） | **32** 沙箱：`1,149.3 MiB` / `59.1 GiB`（**省 98.10%**） |
+| [`stratabox/swebench-pro-erofs`](https://huggingface.co/datasets/stratabox/swebench-pro-erofs) | `ScaleAI/SWE-bench_Pro`（`v1`，11 仓库 / 4 语言） | **731** | `731 + 0 + 731` | `2,078.4 -> 2,072.2 GiB`（`1.003x`） | **30** 沙箱：`1,024.7 MiB` / `87.6 GiB`（**省 98.86%**） |
+| [`stratabox/livecodebench-erofs`](https://huggingface.co/datasets/stratabox/livecodebench-erofs) | `livecodebench/code_generation_lite`（`v1`–`v6`） | **1,055** | `1 + 1 + 1,055` | `1,409.5 -> 9.72 GiB`（**144.95x**） | **50** 沙箱：`70.9 MiB` / `66.6 GiB`（**省 99.90%**） |
+| [`stratabox/terminal-bench-erofs`](https://huggingface.co/datasets/stratabox/terminal-bench-erofs) | `harborframework/terminal-bench-2.0`（16 类别） | **89** | `89 + 0 + 89` | `81.6 -> 80.0 GiB`（`1.02x`） | **25** 沙箱：`164.0 MiB` / `17.5 GiB`（**省 99.08%**） |
+
+*（原仓库名 `stratabox/swebench-erofs` 已在 Hub 自动重定向至 `stratabox/swebench-verified-erofs`；在局域网 / 本地 HTTP Range 镜像源下，50 个 Verified 沙箱冷启动仅需 `9.7s`，宿主机总内存增量 `~1.7 GiB`。）*
 
 ```bash
-# 终端 1：启动直连 Hugging Face HTTP Range 的本地 StrataBox 集群
-export STRATABOX_REMOTE_URI="hf://datasets/stratabox/swebench-erofs"
-# 国内网络或离线复现（配合 examples/swebench_hf_mirror.py）可一键切换镜像源：
-# export HF_ENDPOINT="https://hf-mirror.com"
-./target/release/stratabox cluster --edges 1
+# 安装 Linux x86_64 / aarch64 预编译二进制与 Python SDK（亦可参考「快速开始」从源码编译）
+curl -fsSL https://stratabox.github.io/install.sh | sh
+pip install stratabox httpx
 
-# 终端 2：约 45 行代码并发拉起 50 个三层 SWE-bench 沙箱并校验 pytest 与 /testbed 目标文件
-export STRATABOX_REMOTE_URI="hf://datasets/stratabox/swebench-erofs"
+# 终端 1：启动直连 Hugging Face HTTP Range 的本地 StrataBox 集群
+export STRATABOX_REMOTE_URI="hf://datasets/stratabox/swebench-verified-erofs"
+stratabox cluster --edges 1
+
+# 终端 2：并发拉起 50 个三层 SWE-bench Verified 沙箱并校验 pytest 与 /testbed 目标文件
+export STRATABOX_REMOTE_URI="hf://datasets/stratabox/swebench-verified-erofs"
 python3 examples/swebench_50_boot_demo.py
+# 其余 4 套基准演示：examples/{swebench_multilingual,swebench_pro,livecodebench,terminal_bench}_boot_demo.py
 ```
 
-使用 `swebench_pack_3layer.py` 与 `stratabox layer publish-dir` 将任意目录、归档或 OCI/Docker 镜像打包为每层仅 5 个文件的连续单文件布局（`blobs/<slug>/{data.blob,blob_manifest.json}` + `layers/<slug>/{meta.erofs,layer_id.txt,layer_manifest.json}`，零 `chunk_*.bin` 小文件碎片，天然规避 Hugging Face 单目录 10,000 文件限制）：
+使用打包脚本与 `stratabox layer publish-dir` 可将任意目录、归档或 OCI/Docker 镜像打包为每层仅 5 个文件的连续单文件布局（`blobs/<slug>/{data.blob,blob_manifest.json}` + `layers/<slug>/{meta.erofs,layer_id.txt,layer_manifest.json}`，零 `chunk_*.bin` 小文件碎片，天然规避 Hugging Face 单目录 10,000 文件限制）：
 
 ```bash
-python3 examples/swebench_pack_3layer.py --out-remote-dir ./hf_export --max-instances 180
+python3 examples/swebench_pack_3layer.py --out-remote-dir ./hf_export --max-instances 500
 # 或直接导出单个目录 / 归档 / Docker 镜像：
-./target/release/stratabox layer publish-dir \
+stratabox layer publish-dir \
   --source docker:ubuntu:22.04 --layer-id swebench/base:ubuntu22 --kind base --out-remote-dir ./hf_export
 
-hf upload-large-folder stratabox/swebench-erofs ./hf_export --repo-type=dataset
-# （huggingface_hub >= 1.0 新版 CLI 亦可直接执行：hf upload stratabox/swebench-erofs ./hf_export . --repo-type=dataset）
+hf upload-large-folder stratabox/swebench-verified-erofs ./hf_export --repo-type=dataset
+# （huggingface_hub >= 1.0 新版 CLI 亦可直接执行：hf upload stratabox/swebench-verified-erofs ./hf_export . --repo-type=dataset）
 ```
 
 ---
@@ -366,6 +379,8 @@ flowchart TB
 
 ### 编译与安装
 
+从源码编译将在 `./target/release/stratabox`、`./target/release/stratabox-daemon` 生成发布二进制并附带静态 musl `stratabox-agent`（若需免编译直接将预编译二进制安装至 `PATH`，请参见 [快速开始](#快速开始)）：
+
 ```bash
 # 1. 一键编译全套发布产物：同时构建 `stratabox`（短命令 CLI）、`stratabox-daemon`
 #    以及零 glibc 依赖的 100% 静态 musl `stratabox-agent`（并自动执行静态 ELF 校验）
@@ -400,6 +415,17 @@ pip install "stratabox[dev]"
 ---
 
 ## 快速开始
+
+### 0. 安装预编译二进制（Linux x86_64 & aarch64）
+
+一行命令安装并校验（SHA-256）预编译 `stratabox`、`stratabox-daemon` 与静态 musl `stratabox-agent`（root 用户默认安装至 `/usr/local/bin`，非 root 用户安装至 `~/.local/bin`；亦可从源码执行 `make build` 生成 `./target/release/stratabox`）：
+
+```bash
+curl -fsSL https://stratabox.github.io/install.sh | sh
+stratabox doctor
+```
+
+> **Apple Silicon / macOS 用户提示**：StrataBox 依赖 Linux 6.12+ 内核原语（`erofs`、cgroups v2、eBPF、KVM）。可通过 **OrbStack**（`orb create ubuntu:noble stratabox`）或 **Lima**（`limactl start template://ubuntu-24.04`）启动 Ubuntu 24.04 Linux 虚拟机并在其中运行上述 `install.sh` 一键安装，或运行于 `docker run --privileged` Linux 容器内。
 
 ### 1. 启动本地集群或独立服务
 
@@ -463,7 +489,7 @@ pip install "stratabox[dev]"
   --layer-id swebench/base:ubuntu22 \
   --kind base \
   --out-remote-dir ./hf_export
-hf upload-large-folder stratabox/swebench-erofs ./hf_export --repo-type=dataset
+hf upload-large-folder stratabox/swebench-verified-erofs ./hf_export --repo-type=dataset
 ```
 
 ### 3. Python SDK 同步调用与完整功能示例

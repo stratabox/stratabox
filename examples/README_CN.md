@@ -20,6 +20,22 @@
 
 ---
 
+## 官方 Hugging Face `hf://` EROFS 数据集打包与冷启动验证脚本
+
+`examples/` 目录同时维护全部 5 套官方 Hugging Face EROFS 公开数据集（总计 `2,675` 个任务、`3,878` 个 5 文件连续层）的可复现打包脚本与实网 `hf://` HTTP Range 冷启动演示：
+
+| 公开 HF EROFS 仓库 | 任务数 | 逻辑 -> EROFS 体积 | 冷启带宽节省 | 打包脚本 | `hf://` 冷启动演示 |
+| :--- | ---: | :---: | :---: | :--- | :--- |
+| [`stratabox/swebench-verified-erofs`](https://huggingface.co/datasets/stratabox/swebench-verified-erofs) | **500** | `1,278.6 -> 105.5 GiB`（`12.12x`） | `99.64%`（`50` 沙箱） | [`swebench_pack_3layer.py`](swebench_pack_3layer.py) | [`swebench_50_boot_demo.py`](swebench_50_boot_demo.py) |
+| [`stratabox/swebench-multilingual-erofs`](https://huggingface.co/datasets/stratabox/swebench-multilingual-erofs) | **300** | `481.7 -> 457.2 GiB`（`1.05x`） | `98.10%`（`32` 沙箱） | [`swebench_multilingual_pack.py`](swebench_multilingual_pack.py) | [`swebench_multilingual_boot_demo.py`](swebench_multilingual_boot_demo.py) |
+| [`stratabox/swebench-pro-erofs`](https://huggingface.co/datasets/stratabox/swebench-pro-erofs) | **731** | `2,078.4 -> 2,072.2 GiB`（`1.003x`） | `98.86%`（`30` 沙箱） | [`swebench_pro_pack.py`](swebench_pro_pack.py) | [`swebench_pro_boot_demo.py`](swebench_pro_boot_demo.py) |
+| [`stratabox/livecodebench-erofs`](https://huggingface.co/datasets/stratabox/livecodebench-erofs) | **1,055** | `1,409.5 -> 9.72 GiB`（`144.95x`） | `99.90%`（`50` 沙箱） | [`livecodebench_pack.py`](livecodebench_pack.py) | [`livecodebench_boot_demo.py`](livecodebench_boot_demo.py) |
+| [`stratabox/terminal-bench-erofs`](https://huggingface.co/datasets/stratabox/terminal-bench-erofs) | **89** | `81.6 -> 80.0 GiB`（`1.02x`） | `99.08%`（`25` 沙箱） | [`terminal_bench_pack.py`](terminal_bench_pack.py) | [`terminal_bench_boot_demo.py`](terminal_bench_boot_demo.py) |
+
+只需设置 `STRATABOX_REMOTE_URI="hf://datasets/stratabox/<repo>"`（国内网络可附带 `HF_ENDPOINT="https://hf-mirror.com"`）启动 `stratabox cluster --edges 1`，即可直接运行对应演示脚本。
+
+---
+
 ## 运行前准备
 
 在仓库根目录执行：

@@ -6,7 +6,7 @@ import httpx
 from stratabox import StrataBoxClient, StrataBoxContainerRunArgs
 
 ENDPOINT = os.getenv("STRATABOX_ENDPOINT", "http://127.0.0.1:18080")
-REMOTE = os.getenv("STRATABOX_REMOTE_URI", "hf://datasets/stratabox/swebench-erofs")
+REMOTE = os.getenv("STRATABOX_REMOTE_URI", "hf://datasets/stratabox/swebench-verified-erofs")
 HF_HOST = os.getenv("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
 
 def resolve_index(uri: str) -> str:

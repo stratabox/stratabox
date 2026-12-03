@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Convert SWE-bench Verified evaluation images into 3-layer EROFS datasets.
 
-Decomposes SWE-bench Verified container images (``django/django``,
-``pytest-dev/pytest``, ``sympy/sympy``) into three composable OverlayFS tiers
-published with ``stratabox layer publish-dir``:
+Decomposes all 500 ``princeton-nlp/SWE-bench_Verified`` container images across
+all 12 repositories into three composable OverlayFS tiers published with
+``stratabox layer publish-dir``:
 
 1. ``swebench/base:ubuntu22`` (``--kind base``): shared Ubuntu 22.04 rootfs with
    ``/opt/miniconda3`` and ``/testbed`` stripped to empty mountpoints and the
@@ -42,7 +42,21 @@ from typing import Any
 
 DEFAULT_DATASET = "princeton-nlp/SWE-bench_Verified"
 DEFAULT_SPLIT = "test"
-DEFAULT_REPOS = ("django/django", "pytest-dev/pytest", "sympy/sympy")
+DEFAULT_REPOS = (
+    "astropy/astropy",
+    "django/django",
+    "matplotlib/matplotlib",
+    "mwaskom/seaborn",
+    "pallets/flask",
+    "psf/requests",
+    "pydata/xarray",
+    "pylint-dev/pylint",
+    "pytest-dev/pytest",
+    "scikit-learn/scikit-learn",
+    "sphinx-doc/sphinx",
+    "sympy/sympy",
+)
+DEFAULT_MAX_INSTANCES = 500
 DEFAULT_BASE_LAYER = "swebench/base:ubuntu22"
 HF_ROWS_ENDPOINT = "https://datasets-server.huggingface.co/rows"
 
@@ -190,42 +204,91 @@ def resolve_target_file(task: SweBenchTask, testbed_dir: pathlib.Path) -> str:
     raise RuntimeError(f"no source file located in /testbed for {task.instance_id}")
 
 
-def build_test_command(task: SweBenchTask) -> str:
-    """Construct the canonical evaluation command for a SWE-bench Verified task."""
-    targets: list[str] = []
+def _extract_test_directives(task: SweBenchTask) -> list[str]:
+    """Extract repository-relative test file paths from ``test_patch`` or ``FAIL_TO_PASS``."""
+    patch_files = parse_patch_candidates(task.test_patch)
+    test_files = [
+        p
+        for p in patch_files
+        if p.endswith(".py")
+        and (
+            p.startswith("tests/")
+            or "/tests/" in p
+            or pathlib.PurePosixPath(p).name.startswith("test_")
+            or pathlib.PurePosixPath(p).name.endswith("_test.py")
+        )
+    ]
+    if not test_files:
+        test_files = [p for p in patch_files if p.endswith(".py")]
+    if test_files:
+        return test_files
+
     raw_f2p = task.fail_to_pass.strip()
     if raw_f2p:
         try:
             parsed = json.loads(raw_f2p)
             if isinstance(parsed, list):
-                targets = [str(x) for x in parsed if x]
+                out = [str(x).split("::")[0].strip() for x in parsed if str(x).strip()]
+                return [x for x in dict.fromkeys(out) if x]
         except ValueError:
-            targets = [raw_f2p]
+            return [raw_f2p.split("::")[0].strip()]
+    return []
 
-    patch_files = parse_patch_candidates(task.test_patch)
+
+def build_test_command(task: SweBenchTask) -> str:
+    """Construct the canonical evaluation command for any of the 12 SWE-bench Verified repos."""
+    directives = _extract_test_directives(task)
+    env_bin = "/opt/miniconda3/envs/testbed/bin"
+
     if task.repo == "django/django":
         modules: list[str] = []
-        for p in patch_files:
-            if p.startswith("tests/") and p.endswith(".py"):
-                mod = p[len("tests/") : -3].replace("/", ".")
-                if mod not in modules:
-                    modules.append(mod)
-        joined = " ".join(modules[:4]) if modules else "auth_tests"
-        return f"/opt/miniconda3/envs/testbed/bin/python ./tests/runtests.py --verbosity 2 {joined}"
-
-    if task.repo == "pytest-dev/pytest":
-        arg = targets[0] if targets else (patch_files[0] if patch_files else "testing")
-        return f"/opt/miniconda3/envs/testbed/bin/pytest -rA {arg}"
-
-    if task.repo == "sympy/sympy":
-        arg = patch_files[0] if patch_files else "sympy/core/tests"
+        for p in directives:
+            mod = p
+            if mod.startswith("tests/"):
+                mod = mod[len("tests/") :]
+            if mod.endswith(".py"):
+                mod = mod[:-3]
+            mod = mod.replace("/", ".")
+            if mod and mod not in modules:
+                modules.append(mod)
+        joined = " ".join(modules[:8]) if modules else "auth_tests"
         return (
-            "PYTHONWARNINGS=ignore::UserWarning,ignore::SyntaxWarning "
-            f"/opt/miniconda3/envs/testbed/bin/python bin/test -C --verbose {arg}"
+            f"{env_bin}/python ./tests/runtests.py --verbosity 2 "
+            f"--settings=test_sqlite --parallel 1 {joined}"
         )
 
-    arg = patch_files[0] if patch_files else ""
-    return f"/opt/miniconda3/envs/testbed/bin/pytest {arg}".strip()
+    if task.repo == "sympy/sympy":
+        joined = " ".join(directives[:8]) if directives else "sympy/core/tests"
+        return (
+            "PYTHONWARNINGS=ignore::UserWarning,ignore::SyntaxWarning "
+            f"{env_bin}/python bin/test -C --verbose {joined}"
+        )
+
+    if task.repo == "sphinx-doc/sphinx":
+        joined = " ".join(directives[:8]) if directives else "tests"
+        return (
+            f"PATH={env_bin}:/opt/miniconda3/bin:$PATH "
+            f"{env_bin}/tox --current-env -epy39 -v -- {joined}"
+        )
+
+    if task.repo == "astropy/astropy":
+        joined = " ".join(directives[:8]) if directives else "astropy"
+        return f"{env_bin}/pytest -rA -vv -o console_output_style=classic --tb=no {joined}"
+
+    if task.repo == "mwaskom/seaborn":
+        joined = " ".join(directives[:8]) if directives else "tests"
+        return f"{env_bin}/pytest --no-header -rA {joined}"
+
+    if task.repo in (
+        "matplotlib/matplotlib",
+        "scikit-learn/scikit-learn",
+        "pylint-dev/pylint",
+    ):
+        joined = " ".join(directives[:8])
+        return f"{env_bin}/pytest --no-header -rA --tb=no -p no:cacheprovider {joined}".strip()
+
+    joined = " ".join(directives[:8])
+    return f"{env_bin}/pytest -rA {joined}".strip()
 
 
 def load_swebench_rows(
@@ -233,7 +296,7 @@ def load_swebench_rows(
     split: str,
     metadata_file: str | None,
 ) -> list[dict[str, Any]]:
-    """Load SWE-bench metadata from a local file or Hugging Face Datasets Server."""
+    """Load SWE-bench metadata from a local file, HF Parquet hub, or HF Datasets Server."""
     if metadata_file:
         path = pathlib.Path(metadata_file)
         if path.suffix == ".parquet":
@@ -249,10 +312,43 @@ def load_swebench_rows(
         doc = json.loads(path.read_text(encoding="utf-8"))
         return list(doc["rows"] if isinstance(doc, dict) and "rows" in doc else doc)
 
+    try:
+        from huggingface_hub import HfApi, hf_hub_download  # type: ignore[import-not-found]
+        import pyarrow.parquet as pq  # type: ignore[import-not-found]
+
+        api = HfApi()
+        repo_files = api.list_repo_files(repo_id=dataset, repo_type="dataset")
+        split_parquets = sorted(
+            f
+            for f in repo_files
+            if f.endswith(".parquet")
+            and (f"/{split}-" in f"/{f}" or f.startswith(f"{split}/") or f"/{split}/" in f)
+        )
+        if not split_parquets:
+            split_parquets = sorted(f for f in repo_files if f.endswith(".parquet"))
+        if split_parquets:
+            loaded: list[dict[str, Any]] = []
+            for rel_file in split_parquets:
+                local_pq = hf_hub_download(
+                    repo_id=dataset,
+                    filename=rel_file,
+                    repo_type="dataset",
+                )
+                loaded.extend(pq.read_table(local_pq).to_pylist())
+            if loaded:
+                return loaded
+    except Exception:
+        pass
+
     rows: list[dict[str, Any]] = []
     offset = 0
     page_size = 100
     base_url = os.environ.get("HF_DATASETS_SERVER", HF_ROWS_ENDPOINT)
+    headers = {"User-Agent": "stratabox-swebench-pack/1.0"}
+    hf_tok = os.environ.get("HF_TOKEN", "").strip()
+    if hf_tok:
+        headers["Authorization"] = f"Bearer {hf_tok}"
+
     while True:
         query = urllib.parse.urlencode(
             {
@@ -263,12 +359,17 @@ def load_swebench_rows(
                 "length": page_size,
             }
         )
-        req = urllib.request.Request(
-            f"{base_url}?{query}",
-            headers={"User-Agent": "stratabox-swebench-pack/1.0"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+        payload: dict[str, Any] = {}
+        for attempt in range(4):
+            req = urllib.request.Request(f"{base_url}?{query}", headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                break
+            except Exception:
+                if attempt == 3:
+                    raise
+                time.sleep(2.0 * (attempt + 1))
         batch = [item["row"] for item in payload.get("rows", [])]
         if not batch:
             break
@@ -965,8 +1066,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--max-instances",
         type=int,
-        default=180,
+        default=DEFAULT_MAX_INSTANCES,
         help="Maximum SWE-bench Verified instances to convert across selected repos",
+    )
+    parser.add_argument(
+        "--existing-index",
+        default=None,
+        help="Optional existing index.json path to reuse validated 5-file layers without re-pulling",
+    )
+    parser.add_argument(
+        "--stats-out",
+        default=None,
+        help="Optional path to write deduplication and repository summary JSON",
     )
     parser.add_argument(
         "--base-layer-id",
@@ -1031,11 +1142,99 @@ def main(argv: list[str] | None = None) -> int:
     workspace_catalog: dict[str, PublishedLayerMeta] = {}
     records_by_id: dict[str, dict[str, Any]] = {}
 
-    # Process tasks grouped by (repo, version, env_commit) so shared OCI base/env
+    if resume:
+        existing_index_path = (
+            pathlib.Path(args.existing_index).resolve()
+            if args.existing_index
+            else (out_remote_dir / "index.json")
+        )
+        existing_layers: dict[str, dict[str, Any]] = {}
+        existing_instances: dict[str, dict[str, Any]] = {}
+        if existing_index_path.is_file():
+            try:
+                existing_doc = json.loads(existing_index_path.read_text(encoding="utf-8"))
+                raw_layers = existing_doc.get("layers") or {}
+                if isinstance(raw_layers, dict):
+                    existing_layers = {str(k): dict(v) for k, v in raw_layers.items() if isinstance(v, dict)}
+                for inst in existing_doc.get("instances") or []:
+                    if isinstance(inst, dict) and inst.get("instance_id"):
+                        existing_instances[str(inst["instance_id"])] = inst
+            except Exception as exc:
+                print(f"      Warning: ignoring unreadable existing index {existing_index_path}: {exc}", flush=True)
+
+        cand_base = verify_five_file_layout(out_remote_dir, args.base_layer_id)
+        if cand_base is not None and cand_base.logical_bytes > 0:
+            saved_base = existing_layers.get(args.base_layer_id) or {}
+            if int(saved_base.get("logical_bytes", 0)) > 0:
+                cand_base.logical_bytes = int(saved_base["logical_bytes"])
+            base_meta = cand_base
+
+        for lid, ldoc in existing_layers.items():
+            if str(ldoc.get("kind", "")).lower() == "toolkit":
+                verified_tk = verify_five_file_layout(out_remote_dir, lid)
+                if verified_tk is not None and verified_tk.logical_bytes > 0:
+                    if int(ldoc.get("logical_bytes", 0)) > 0:
+                        verified_tk.logical_bytes = int(ldoc["logical_bytes"])
+                    if ldoc.get("content_digest"):
+                        verified_tk.content_digest = str(ldoc["content_digest"])
+                    toolkit_catalog[lid] = verified_tk
+
+        reused_count = 0
+        for task in tasks:
+            prev = existing_instances.get(task.instance_id)
+            if prev is None or base_meta is None:
+                continue
+            prev_base = str(prev.get("base_layer") or "")
+            prev_tk = str(prev.get("toolkit_layer") or "")
+            prev_ws = str(prev.get("workspace_layer") or f"swebench/ws:{task.instance_id}")
+            prev_target = str(prev.get("target_file") or "").strip()
+            if prev_base != base_meta.layer_id or not prev_tk or not prev_target:
+                continue
+            if prev_tk not in toolkit_catalog:
+                verified_tk = verify_five_file_layout(out_remote_dir, prev_tk)
+                if verified_tk is None or verified_tk.logical_bytes <= 0:
+                    continue
+                toolkit_catalog[prev_tk] = verified_tk
+            verified_ws = verify_five_file_layout(out_remote_dir, prev_ws)
+            if verified_ws is None or verified_ws.logical_bytes <= 0:
+                continue
+            saved_ws = existing_layers.get(prev_ws) or {}
+            if int(saved_ws.get("logical_bytes", 0)) > 0:
+                verified_ws.logical_bytes = int(saved_ws["logical_bytes"])
+            workspace_catalog[prev_ws] = verified_ws
+
+            tk_meta = toolkit_catalog[prev_tk]
+            logical_total = int(prev.get("logical_image_bytes") or 0) or (
+                base_meta.logical_bytes + tk_meta.logical_bytes + verified_ws.logical_bytes
+            )
+            records_by_id[task.instance_id] = {
+                "instance_id": task.instance_id,
+                "repo": task.repo,
+                "version": task.version,
+                "base_commit": task.base_commit,
+                "base_layer": base_meta.layer_id,
+                "toolkit_layer": tk_meta.layer_id,
+                "workspace_layer": verified_ws.layer_id,
+                "target_file": prev_target,
+                "test_cmd": build_test_command(task),
+                "logical_image_bytes": logical_total,
+            }
+            reused_count += 1
+
+        if reused_count > 0:
+            print(
+                f"      Reused {reused_count}/{len(tasks)} pre-built instances from {existing_index_path} "
+                f"({len(toolkit_catalog)} cached toolkits validated, 0 Docker pulls needed for cached tasks)",
+                flush=True,
+            )
+
+    pending_tasks = [t for t in tasks if t.instance_id not in records_by_id]
+
+    # Process uncached tasks grouped by (repo, version, env_commit) so shared OCI base/env
     # layers stay warm across consecutive pulls while keeping bounded disk usage,
     # then emit index.json in the original repo-interleaved `tasks` order.
     execution_order = sorted(
-        tasks,
+        pending_tasks,
         key=lambda t: (t.repo, t.version, t.env_commit, t.instance_id),
     )
 
@@ -1180,9 +1379,14 @@ def main(argv: list[str] | None = None) -> int:
     assert base_meta is not None
     cleanup_extraneous_export_dirs(out_remote_dir)
 
+    used_tk_ids = {str(r["toolkit_layer"]) for r in instance_records}
+    used_ws_ids = {str(r["workspace_layer"]) for r in instance_records}
+    active_toolkits = {k: v for k, v in toolkit_catalog.items() if k in used_tk_ids}
+    active_workspaces = {k: v for k, v in workspace_catalog.items() if k in used_ws_ids}
+
     all_layers: dict[str, PublishedLayerMeta] = {base_meta.layer_id: base_meta}
-    all_layers.update(toolkit_catalog)
-    all_layers.update(workspace_catalog)
+    all_layers.update(active_toolkits)
+    all_layers.update(active_workspaces)
 
     aggregate_logical_bytes = sum(int(r["logical_image_bytes"]) for r in instance_records)
     dedup_erofs_bytes = sum(m.erofs_total_bytes for m in all_layers.values())
@@ -1221,8 +1425,8 @@ def main(argv: list[str] | None = None) -> int:
         "deduplication": {
             "total_instances": len(instance_records),
             "unique_base_layers": 1,
-            "unique_toolkit_layers": len(toolkit_catalog),
-            "unique_workspace_layers": len(workspace_catalog),
+            "unique_toolkit_layers": len(active_toolkits),
+            "unique_workspace_layers": len(active_workspaces),
             "total_unique_layers": len(all_layers),
             "aggregate_logical_image_bytes": aggregate_logical_bytes,
             "deduplicated_erofs_bytes": dedup_erofs_bytes,
@@ -1235,10 +1439,22 @@ def main(argv: list[str] | None = None) -> int:
 
     write_hf_gitattributes(out_remote_dir)
     index_path = write_index_atomic(out_remote_dir, index_payload)
+    if args.stats_out:
+        stats_path = pathlib.Path(args.stats_out).resolve()
+        stats_path.parent.mkdir(parents=True, exist_ok=True)
+        stats_doc = {
+            "dataset": args.dataset,
+            "split": args.split,
+            "instance_count": len(instance_records),
+            "repo_counts": dict(sorted(repo_counts.items())),
+            "deduplication": index_payload["deduplication"],
+        }
+        stats_path.write_text(json.dumps(stats_doc, indent=2) + "\n", encoding="utf-8")
+
     elapsed = time.monotonic() - t_start
     print(
         f"[4/4] Completed {len(instance_records)} instances in {elapsed:.1f}s -> {index_path}\n"
-        f"      Unique layers: 1 base + {len(toolkit_catalog)} toolkits + {len(workspace_catalog)} workspaces = {len(all_layers)}\n"
+        f"      Unique layers: 1 base + {len(active_toolkits)} toolkits + {len(active_workspaces)} workspaces = {len(all_layers)}\n"
         f"      Logical rootfs sum: {aggregate_logical_bytes / (1024 ** 3):.2f} GiB | "
         f"Deduplicated EROFS: {dedup_erofs_bytes / (1024 ** 3):.2f} GiB ({dedup_ratio:.2f}x, {saved_pct:.2f}% saved)",
         flush=True,

@@ -18,42 +18,55 @@
 
 [English](README.md) | [简体中文](README_CN.md) | [Website](https://stratabox.github.io/)
 
-[Zero-Config `hf://` Demo](#zero-config-swe-bench-over-hugging-face-http-range) · [Benchmarks](#verified-benchmarks) · [Quick Peek](#quick-peek) · [Comparison](#how-stratabox-compares) · [Integrations & SDKs](#ecosystem-integrations--official-sdks) · [Architecture](#architecture-backends--capabilities) · [Quick Start](#quick-start) · [Examples](#end-to-end-examples)
+[Zero-Config `hf://` Demo](#zero-config-agentic-benchmarks-over-hugging-face-http-range) · [Benchmarks](#verified-benchmarks) · [Quick Peek](#quick-peek) · [Comparison](#how-stratabox-compares) · [Integrations & SDKs](#ecosystem-integrations--official-sdks) · [Architecture](#architecture-backends--capabilities) · [Quick Start](#quick-start) · [Examples](#end-to-end-examples)
 
 </div>
 
 ---
 
-## Zero-Config SWE-bench over Hugging Face HTTP `Range`
+## Zero-Config Agentic Benchmarks over Hugging Face HTTP `Range`
 
 <div align="center">
   <img src="docs/assets/swebench-50-boot.gif" alt="50 SWE-bench Verified sandboxes booting cold over hf:// HTTP Range" width="100%" />
 </div>
 
-Point StrataBox directly at a public Hugging Face Hub dataset — **zero Docker daemon, zero S3 credentials, and zero 100+ GiB image pulls**. Across `180` real `princeton-nlp/SWE-bench_Verified` instances (`django/django`, `pytest-dev/pytest`, `sympy/sympy` published at [`stratabox/swebench-erofs`](https://huggingface.co/datasets/stratabox/swebench-erofs)), 3-layer EROFS deduplication (`swebench/base:ubuntu22` + shared Conda `swebench/tk:*` + per-task `swebench/ws:*`) compresses **`369.8 GiB`** of logical container filesystems into **`25.1 GiB`** (`14.74x`), and booting **50 concurrent sandboxes** cold over `https://huggingface.co` HTTP `Range` (`206 Partial Content`) fetches only **`166.0 MiB`** out of **`103.1 GiB`** (**`99.84%` network saved**, `~1,702 MiB` host RAM delta across all 50 live containers; `9.7s` over local/LAN HTTP Range):
+Point StrataBox directly at any public Hugging Face EROFS dataset — **zero Docker daemon, zero S3 credentials, and zero 100+ GiB image pulls**. We publish **5 official contiguous 256 KiB EROFS datasets** covering **`2,675` benchmark tasks** (`5.20 TiB` aggregate logical rootfs -> `2.66 TiB` published EROFS, **`98.1%–99.9%`** cold-boot network transfer saved over HTTP `Range` `206 Partial Content`):
+
+| Hugging Face EROFS Dataset | Upstream Benchmark | Tasks | Layers (`base`+`tk`+`ws`) | Logical -> EROFS (Ratio) | Live `hf://` Cold-Boot Network Saved |
+| :--- | :--- | ---: | ---: | :---: | :--- |
+| [`stratabox/swebench-verified-erofs`](https://huggingface.co/datasets/stratabox/swebench-verified-erofs) | `princeton-nlp/SWE-bench_Verified` (12 repos) | **500** | `1 + 80 + 500` | `1,278.6 -> 105.5 GiB` (**12.12x**) | **50** sbxs: `558.5 MiB` / `151.5 GiB` (**99.64% saved**) |
+| [`stratabox/swebench-multilingual-erofs`](https://huggingface.co/datasets/stratabox/swebench-multilingual-erofs) | `SWE-bench/SWE-bench_Multilingual` (41 repos, 9 langs) | **300** | `300 + 0 + 300` | `481.7 -> 457.2 GiB` (`1.05x`) | **32** sbxs: `1,149.3 MiB` / `59.1 GiB` (**98.10% saved**) |
+| [`stratabox/swebench-pro-erofs`](https://huggingface.co/datasets/stratabox/swebench-pro-erofs) | `ScaleAI/SWE-bench_Pro` (`v1`, 11 repos, 4 langs) | **731** | `731 + 0 + 731` | `2,078.4 -> 2,072.2 GiB` (`1.003x`) | **30** sbxs: `1,024.7 MiB` / `87.6 GiB` (**98.86% saved**) |
+| [`stratabox/livecodebench-erofs`](https://huggingface.co/datasets/stratabox/livecodebench-erofs) | `livecodebench/code_generation_lite` (`v1`–`v6`) | **1,055** | `1 + 1 + 1,055` | `1,409.5 -> 9.72 GiB` (**144.95x**) | **50** sbxs: `70.9 MiB` / `66.6 GiB` (**99.90% saved**) |
+| [`stratabox/terminal-bench-erofs`](https://huggingface.co/datasets/stratabox/terminal-bench-erofs) | `harborframework/terminal-bench-2.0` (16 categories) | **89** | `89 + 0 + 89` | `81.6 -> 80.0 GiB` (`1.02x`) | **25** sbxs: `164.0 MiB` / `17.5 GiB` (**99.08% saved**) |
+
+*(The legacy URL `stratabox/swebench-erofs` redirects automatically to `stratabox/swebench-verified-erofs` on the Hub; over a local/LAN HTTP Range mirror, 50 Verified sandboxes cold-boot in `9.7s` with `~1.7 GiB` host RAM delta.)*
 
 ```bash
-# Terminal 1: Launch a local StrataBox cluster backed directly by Hugging Face HTTP Range
-export STRATABOX_REMOTE_URI="hf://datasets/stratabox/swebench-erofs"
-# Optional mirror override (e.g. mainland China or offline CI via examples/swebench_hf_mirror.py):
-# export HF_ENDPOINT="https://hf-mirror.com"
-./target/release/stratabox cluster --edges 1
+# Install prebuilt Linux x86_64/aarch64 binaries & Python SDK (or build from source — see Quick Start)
+curl -fsSL https://stratabox.github.io/install.sh | sh
+pip install stratabox httpx
 
-# Terminal 2: Concurrently boot 50 3-layer SWE-bench sandboxes & verify pytest + /testbed targets
-export STRATABOX_REMOTE_URI="hf://datasets/stratabox/swebench-erofs"
+# Terminal 1: Launch a local StrataBox cluster backed directly by Hugging Face HTTP Range
+export STRATABOX_REMOTE_URI="hf://datasets/stratabox/swebench-verified-erofs"
+stratabox cluster --edges 1
+
+# Terminal 2: Concurrently boot 50 3-layer SWE-bench Verified sandboxes & verify pytest + /testbed targets
+export STRATABOX_REMOTE_URI="hf://datasets/stratabox/swebench-verified-erofs"
 python3 examples/swebench_50_boot_demo.py
+# Or try the other 4 suites: examples/{swebench_multilingual,swebench_pro,livecodebench,terminal_bench}_boot_demo.py
 ```
 
-Package and publish your own 3-layer dataset in contiguous 5-file per-layer directories (`blobs/<slug>/{data.blob,blob_manifest.json}` + `layers/<slug>/{meta.erofs,layer_id.txt,layer_manifest.json}`, zero `chunk_*.bin` files — avoiding Hugging Face Hub's 10,000-file-per-directory ceiling):
+Package and publish your own composable EROFS dataset in contiguous 5-file per-layer directories (`blobs/<slug>/{data.blob,blob_manifest.json}` + `layers/<slug>/{meta.erofs,layer_id.txt,layer_manifest.json}`, zero `chunk_*.bin` files — avoiding Hugging Face Hub's 10,000-file-per-directory ceiling):
 
 ```bash
-python3 examples/swebench_pack_3layer.py --out-remote-dir ./hf_export --max-instances 180
+python3 examples/swebench_pack_3layer.py --out-remote-dir ./hf_export --max-instances 500
 # Or publish any single directory / tarball / OCI image directly:
-./target/release/stratabox layer publish-dir \
+stratabox layer publish-dir \
   --source docker:ubuntu:22.04 --layer-id swebench/base:ubuntu22 --kind base --out-remote-dir ./hf_export
 
-hf upload-large-folder stratabox/swebench-erofs ./hf_export --repo-type=dataset
-# (On huggingface_hub >= 1.0 CLI: hf upload stratabox/swebench-erofs ./hf_export . --repo-type=dataset)
+hf upload-large-folder stratabox/swebench-verified-erofs ./hf_export --repo-type=dataset
+# (On huggingface_hub >= 1.0 CLI: hf upload stratabox/swebench-verified-erofs ./hf_export . --repo-type=dataset)
 ```
 
 ---
@@ -371,6 +384,8 @@ The repository is organized as an acyclic Cargo workspace ([`Cargo.toml`](Cargo.
 
 ### Build & Install
 
+Building from source outputs `./target/release/stratabox`, `./target/release/stratabox-daemon`, and the static musl `stratabox-agent` (for prebuilt Linux binaries on `PATH`, see [Quick Start](#quick-start)):
+
 ```bash
 # 1. One-command release build: compiles `stratabox` (short CLI), `stratabox-daemon`,
 #    AND the 100% static musl `stratabox-agent` (with automatic static ELF verification)
@@ -405,6 +420,17 @@ For **Rust**, **Go**, and **TypeScript/JavaScript** client setup, see [Official 
 ---
 
 ## Quick Start
+
+### 0. Install Prebuilt Binaries (Linux x86_64 & aarch64)
+
+Install prebuilt `stratabox`, `stratabox-daemon`, and static musl `stratabox-agent` release binaries (SHA-256 verified) into `/usr/local/bin` (root) or `~/.local/bin` (non-root), or build from source via `make build` (`./target/release/stratabox`):
+
+```bash
+curl -fsSL https://stratabox.github.io/install.sh | sh
+stratabox doctor
+```
+
+> **Apple Silicon / macOS users**: StrataBox uses Linux 6.12+ kernel primitives (`erofs`, cgroups v2, eBPF, KVM). Create an Ubuntu 24.04 Linux VM via **OrbStack** (`orb create ubuntu:noble stratabox`) or **Lima** (`limactl start template://ubuntu-24.04`) and run the same `install.sh` one-liner inside the VM, or use a `docker run --privileged` Linux container.
 
 ### 1. Start a Local Cluster or Standalone Services
 
@@ -468,7 +494,7 @@ For multi-process or multi-host deployments, start `Edge` nodes and the stateles
   --layer-id swebench/base:ubuntu22 \
   --kind base \
   --out-remote-dir ./hf_export
-hf upload-large-folder stratabox/swebench-erofs ./hf_export --repo-type=dataset
+hf upload-large-folder stratabox/swebench-verified-erofs ./hf_export --repo-type=dataset
 ```
 
 ### 3. Run Workloads with the Python SDK (`stratabox` — Async & Sync)
