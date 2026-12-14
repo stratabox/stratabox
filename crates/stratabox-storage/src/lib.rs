@@ -15,6 +15,7 @@ pub mod provider;
 pub mod quota;
 pub mod scrub;
 pub mod stats;
+pub mod ublk_dev;
 
 pub use backing::{
     aws_uri_encode, format_amz_datetime, hmac_sha256, parse_s3_endpoint_url,
