@@ -106,6 +106,7 @@ pub fn prepare_pmem_layer_file(src_path: &Path) -> io::Result<(PathBuf, u64)> {
         let _ = clone_file_cow_sparse(src_path, &tmp_path)?;
         let dst_f = fs::OpenOptions::new().write(true).open(&tmp_path)?;
         dst_f.set_len(aligned_len)?;
+        dst_f.sync_data()?;
         drop(dst_f);
         fs::rename(&tmp_path, &cached_path)?;
         Ok(())

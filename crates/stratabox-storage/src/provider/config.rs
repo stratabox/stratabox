@@ -2,7 +2,9 @@
 
 use crate::backing::{L2WatermarkConfig, S3BackendConfig};
 use crate::oci::OciSourceResolver;
+use crate::overlaybd::OverlayBdLayerMeta;
 use crate::quota::QuotaEnforcementMode;
+use crate::ublk_dev::BlockBackendMode;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use stratabox_proto::constants::COMPACTION_THRESHOLD_BYTES;
@@ -32,6 +34,8 @@ pub struct StorageConfig {
     pub quota_enforcement_mode: QuotaEnforcementMode,
     /// Default writable VM disk size (in MiB) when provisioning `MicroVm` / `FullVm` block files.
     pub vm_writable_disk_mb: u64,
+    /// Block driver attachment preference (`Auto` = `ublk` with `LoopFuse` fallback) for VM disks.
+    pub vm_block_backend: BlockBackendMode,
     /// Default `/var/lib/docker` raw `ext4` disk size (in MiB) when `enable_docker_disk == true`.
     pub docker_disk_mb: u64,
     /// Offline base-layer compaction threshold (`COMPACTION_THRESHOLD_BYTES` = 3 GiB default).
@@ -62,6 +66,7 @@ impl std::fmt::Debug for StorageConfig {
             .field("default_scratch_quota_mb", &self.default_scratch_quota_mb)
             .field("quota_enforcement_mode", &self.quota_enforcement_mode)
             .field("vm_writable_disk_mb", &self.vm_writable_disk_mb)
+            .field("vm_block_backend", &self.vm_block_backend)
             .field("docker_disk_mb", &self.docker_disk_mb)
             .field(
                 "compaction_threshold_bytes",
@@ -90,6 +95,7 @@ impl StorageConfig {
             default_scratch_quota_mb: None,
             quota_enforcement_mode: QuotaEnforcementMode::Auto,
             vm_writable_disk_mb: 256,
+            vm_block_backend: BlockBackendMode::Auto,
             docker_disk_mb: 256,
             compaction_threshold_bytes: COMPACTION_THRESHOLD_BYTES,
             l2_watermarks: L2WatermarkConfig::default(),
@@ -164,6 +170,11 @@ impl StorageConfig {
         self.preserve_existing_mounts = preserve;
         self
     }
+
+    pub fn with_vm_block_backend(mut self, mode: BlockBackendMode) -> Self {
+        self.vm_block_backend = mode;
+        self
+    }
 }
 
 /// Physical storage backing of an immutable layer registered in `LayerCatalog`.
@@ -203,4 +214,12 @@ pub struct VmBlockLayerRecord {
     pub base_blob_id: Option<String>,
     pub snapshot_id: Option<String>,
     pub total_bytes: u64,
+}
+
+/// Catalog descriptor for an OverlayBD (`ZFile` + `LsmBlockIndex`) VM disk or incremental layer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OverlayBdCatalogRecord {
+    pub layer_id: String,
+    pub kind: LayerKind,
+    pub meta: OverlayBdLayerMeta,
 }

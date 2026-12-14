@@ -58,9 +58,16 @@ pub use orphan_gc::{
     FC_WORKDIR_BASE_DIR, FC_WORKDIR_DIR_PREFIX, FNCALL_POOL_BASE_DIR, FNCALL_POOL_DIR_PREFIX,
     STRATABOX_CGROUP_PREFIX,
 };
+pub use overlaybd::{
+    has_overlaybd_layer_in_store, import_raw_disk_to_overlaybd_store,
+    load_overlaybd_layer_from_store, ActiveRwLayer, BlockTargetOps, LsmBlockIndex, LsmExtentEntry,
+    LsmExtentKind, OverlayBdLayerMeta, OverlayBdStack, OverlayBdVolume, ZFileBuilder,
+    ZFileFrameEntry, ZFileHeader, ZFileReader, ACTIVE_DATA_FILENAME, ACTIVE_WAL_FILENAME,
+    DEFAULT_ZFILE_FRAME_BYTES, OVERLAYBD_BLOCK_SIZE, OVERLAYBD_LSM_FORMAT_VERSION,
+};
 pub use provider::{
-    LayerBacking, LayerRecord, LinuxStorageProvider, ScratchBackend, StorageConfig,
-    VmBlockLayerRecord,
+    LayerBacking, LayerRecord, LinuxStorageProvider, OverlayBdCatalogRecord, ScratchBackend,
+    StorageConfig, VmBlockLayerRecord,
 };
 pub use quota::{
     read_fsxattr, FsXattr, ProjectIdPool, QuotaEnforcementMode, ScratchQuotaKind,
@@ -70,8 +77,16 @@ pub use quota::{
 pub use scrub::{scrub_staged_upper, ScrubReport, DEFAULT_LEAK_FILENAMES};
 pub use stats::{DetailedStorageStats, StorageMetrics};
 pub use stratabox_proto::constants::{COMPACTION_THRESHOLD_BYTES, ON_DEMAND_CHUNK_BYTES};
-pub use stratabox_proto::models::{LayerKind, PackDiffRequest, PackDiffResponse};
+pub use stratabox_proto::models::{
+    LayerKind, OverlayBdSandboxSidecar, PackDiffRequest, PackDiffResponse,
+    OVERLAYBD_SIDECAR_FILENAME,
+};
 pub use stratabox_proto::traits::{MountedRootfs, RootfsSpec, StorageProvider, StorageStats};
+pub use ublk_dev::{
+    detach_ublk_device_by_id, detach_ublk_device_by_path, gc_stale_ublk_devices,
+    probe_ublk_available, BlockBackendMode, LoopFuseBlockDevice, ManagedBlockDevice,
+    UblkBlockTarget, UblkDevice,
+};
 
 #[cfg(test)]
 mod unit_tests {

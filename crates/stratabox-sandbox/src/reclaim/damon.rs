@@ -254,6 +254,19 @@ pub fn read_smaps_pmem_sharing(pid: u32, backing_file: &Path) -> io::Result<Pmem
     use std::os::unix::fs::MetadataExt as _;
     let target_meta = fs::metadata(backing_file)?;
     let target_ino = target_meta.ino();
+    let aligned_cache_ino = {
+        let key = format!(
+            "pmem-{:x}-{:x}-{:x}-{:x}.erofs",
+            target_meta.dev(),
+            target_meta.ino(),
+            target_meta.mtime() as u64,
+            target_meta.len()
+        );
+        let aligned_path = crate::common::proc_fs::writable_persistent_temp_root()
+            .join("stratabox-pmem-aligned")
+            .join(key);
+        fs::metadata(aligned_path).ok().map(|m| m.ino())
+    };
     let canon = fs::canonicalize(backing_file).unwrap_or_else(|_| backing_file.to_path_buf());
     let canon_str = canon.to_string_lossy();
 
@@ -279,7 +292,8 @@ pub fn read_smaps_pmem_sharing(pid: u32, backing_file: &Path) -> io::Result<Pmem
                 .unwrap_or(0);
             let path_tok = parts.next().unwrap_or("");
 
-            in_matching_vma = (ino != 0 && ino == target_ino) || path_tok == canon_str.as_ref();
+            in_matching_vma = (ino != 0 && (ino == target_ino || aligned_cache_ino == Some(ino)))
+                || path_tok == canon_str.as_ref();
             if in_matching_vma && perms.ends_with('s') {
                 out.is_map_shared = true;
             }

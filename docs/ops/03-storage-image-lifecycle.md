@@ -39,8 +39,8 @@
    - 核心接口为 `stratabox_proto::traits::StorageProvider`（`crates/stratabox-proto/src/traits.rs`）。
    - 单机核心实现为 `LinuxStorageProvider`（`crates/stratabox-storage/src/provider/`）。
    - 在 `RunningEdgeNode::start()`（`crates/stratabox-daemon/src/node/`）中，外层由 `Shared3fsStorageProvider`（`crates/stratabox-daemon/src/storage_sync/`）包装，用于与集群共享 POSIX 目录（`--shared-3fs-dir`）同步层元数据（`<slug>.meta.json`）及 `.erofs` / `.meta.erofs` + `.data.blob` 文件。
-   - **`ChunkedBackingStore`、原生 S3 HTTP `Range`、Auto OCI 缓存与 L2 水位驱逐**：
-     - 256 KiB 按需块读与 VM CoW 块设备由纯 Rust 多线程 `/dev/fuse` 服务端 `FuseServer`（`crates/stratabox-storage/src/fuse_dev/`，文件系统类型 `fuse.stratabox`，默认 `DEFAULT_FUSE_WORKERS = 4`，`FUSE_MAX_IO_PAGES = 64` 即 256 KiB）配合原生文件后端 EROFS 与 `/dev/loopN` 实现（FUSE 线程池可配置化为 `[Gap - P1]`，`ublk_drv` + `io_uring` 零拷贝演进为 `[Gap - P2]`）。
+   - **`ChunkedBackingStore`、OverlayBD (`ZFile + LSM-Tree`)、`ublk` (`io_uring`)、原生 S3 HTTP `Range` 与 L2 水位驱逐**：
+     - Container（`FnCall` / `Container`）保持零 `/dev/loop` 的原生文件后端 EROFS + `/dev/fuse`（`fuse.stratabox`，默认 `DEFAULT_FUSE_WORKERS = 4`，`FUSE_MAX_IO_PAGES = 64` 即 256 KiB）+ `overlayfs` 路径；MicroVM / FullVM 可写块盘由原生 Rust **OverlayBD 引擎**（`crates/stratabox-storage/src/overlaybd/`：32 KiB 帧级随机访问 zstd `ZFile` + 4 KiB 块级 `LsmBlockIndex` 数据区间与 `Discard` 墓碑索引 + WAL 持久化 `ActiveRwLayer`）驱动，并经纯 Rust **`ublk` 用户态块驱动**（`crates/stratabox-storage/src/ublk_dev/`：基于 `io_uring` `IORING_OP_URING_CMD` 与 `/dev/ublk-control` 暴露 `/dev/ublkbN`，在未加载 `ublk_drv` 的宿主机上自动透明回退至 `LoopFuse` `/dev/loopN`）挂载给 Hypervisor。
      - `ChunkedBackingStore`（`crates/stratabox-storage/src/backing/`）原生支持共享 POSIX/3FS 目录（含 `LocalDirBackend::with_contiguous_blobs(true)` 单文件连续 `blobs/<blob_slug>/data.blob` 模式）以及零额外外部 SDK 依赖的 **S3 / `hf://` / `http(s)://` HTTP `Range: bytes=offset-end` (`206 Partial Content`)** 256 KiB 按需拉取后端（`src/backing/s3`，通过 `STRATABOX_REMOTE_URI` / `STRATABOX_S3_*` / `HF_ENDPOINT` 自动初始化；匿名模式下自动剥离 `Host` 与 `x-amz-*` 签名头以透传跨域 `302` CDN 重定向，并在 `HEAD` 返回 `403` 时自动切换 `GET Range: bytes=0-0` 探测对象长度），内置引用计数钉住保护的 **`85% -> 70%` 高低水位 L2 LRU 驱逐器**（`L2ChunkEvictor`），并在遇到未预构建 OCI 镜像引用时由 `src/oci.rs` 执行 singleflight **Auto OCI-to-EROFS 远程缓存自动构建与回填**。
 
 2. **不可变 EROFS 叠层与 OverlayFS 组合（Container 路径）**：
@@ -62,13 +62,15 @@
      - **按需 256 KiB 块拉取**：`ChunkedFuseBlob` 开启 `FOPEN_DIRECT_IO` 且 `FuseInitOut.max_readahead = 0`（`fuse_dev/`），防止 VFS 预读冷文件，按需拦截 `FUSE_READ`；
      - **Singleflight + 原子持久化 L2 Cache**：通过 `DashMap<(String, u32), Arc<Mutex<()>>>` 合并并发同块缺页，写入临时文件后原子 `rename(2)` 至 `<local_l2_dir>/chunks/<blob_slug>/chunk_XXXXXX.bin`，L2 命中路径无锁 `pread`（`read_exact_at`）。
 
-4. **MicroVM / FullVM 块存储与共享只读层路径**：
+4. **MicroVM / FullVM 块存储（`OverlayBD` + `ublk`）与共享只读层路径**：
    - **只读层零拷贝页缓存共享**：`MountedRootfs.pmem_layer_files` 指向宿主机 EROFS 文件；`prepare_pmem_layer_file()`（`crates/stratabox-sandbox/src/vm/`）确保 2 MiB 对齐（若源文件只读不可扩展则缓存副本至 `/var/tmp/stratabox-pmem-aligned`），通过 Firecracker `"pmem"`（`read_only: true`）或 QEMU `virtio-pmem-pci`（`memory-backend-file,share=on,readonly=on`）挂载进 Guest，Guest 内以 `mount -t erofs -o ro,dax`（`fsdax`）直接映射宿主机 Page Cache。
-   - **OverlayBD 风格 CoW 可写根盘**：`provision_vm_cow_block_device()`（`provider/`）与 `CowBlockEngine` / `CowBlockDevice`（`cow_block/`）通过 `FuseServer` 暴露可写虚拟盘文件，再经 `LOOP_CTL_GET_FREE` + `LOOP_CONFIGURE`（`block_size = 4096`, `LO_FLAGS_AUTOCLEAR`）绑定为真实内核 `/dev/loopN` 供 Hypervisor 挂载。
-     - 未注册自定义 VM 镜像时，自动复用缓存的空白 ext4 模板 `<images_dir>/vm_upper_template_<N>m.ext4`（默认 `vm_writable_disk_mb = 256`，最小 `32 MiB`），由 `format_ext4_image()` 使用 `mkfs.ext4 -q -F -b 4096 -E lazy_itable_init=0,lazy_journal_init=0,nodiscard` 格式化（关闭 lazy init 防止 Guest 内核 `[ext4lazyinit]` 后台脏写冷块！）。
-     - 写入以 256 KiB 粒度触发 CoW（部分块写入执行 Read-Modify-Write，整 256 KiB 覆盖直接跳过读底层），脏块追加写入 `<sandbox_root>/cow_upper_dirty.bin`。
+   - **原生 OverlayBD (`ZFile + LSM-Tree + ActiveRwLayer`) 与 `ManagedBlockDevice` (`ublk` / `LoopFuse`)**：
+     - **分层只读块栈 (`OverlayBdStack`)**：每个只读 VM 磁盘层由紧凑的 4 KiB 粒度 `LsmBlockIndex`（支持 `Data` 数据区间与屏蔽下层数据的 `Discard` 零墓碑）与 32 KiB 逻辑帧随机访问压缩 `ZFile`（不可压缩帧自动退化为 `ZFILE_FLAG_RAW`，全零帧省略为 `ZFILE_FLAG_ZERO`）组成；`prepare_rootfs` 阶段仅预取 `layer_meta.json` 与 `zfile_toc.bin`（触发 `0` 次远端 256 KiB 数据块读取），运行期通过 `BackingStoreCore::read_chunk_subrange` 按 256 KiB 聚合拉取并复用 `L2ChunkEvictor`（挂载期间由 `LayerPinGuard` 钉住所有父层 `ZFile` blob）。
+     - **崩溃安全可写顶层 (`ActiveRwLayer`)**：持久化于 `<sandbox_root>/overlaybd_rw/{active_data.bin,active_index.wal}`，支持守护进程热升级重启后回放 WAL 恢复脏 4 KiB 块与 `fallocate(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE)` 丢弃墓碑，并按 `scratch_quota_mb` 强制执行物理脏字节硬配额（超限返回 `ENOSPC`）；未显式指定 VM 块层时，自动复用本地预格式化的空白 ext4 OverlayBD 模板（`mkfs.ext4 -q -F -b 4096 -E lazy_itable_init=0,lazy_journal_init=0,nodiscard`，关闭后台 `[ext4lazyinit]`）。
+     - **`ublk` (`IORING_OP_URING_CMD`) 与自动回退**：`ManagedBlockDevice::attach`（默认 `BlockBackendMode::Auto`）在 `/dev/ublk-control` 可读写时通过 `SQE128 | CQE32` `io_uring` 环挂载 `/dev/ublkbN`（开启 `UBLK_F_USER_RECOVERY | UBLK_F_USER_RECOVERY_REISSUE`，支持 `quiesce_for_hot_upgrade()` 与 `START_USER_RECOVERY` / `END_USER_RECOVERY` 零停机接管），否则自动回退至 `LoopFuseBlockDevice`（`FuseServer` + `/dev/loopN`），同时关闭块设备预读（`read_ahead_kb = 0`）避免冷块读放大；同时完全兼容历史 `CowBlockDevice` API。
+     - **`OverlayBdSandboxSidecar` 零冷读快照导出与 `O(dirty)` 增量层提交**：`<sandbox_root>/overlaybd_volume.json` 实时同步 `ActiveRwLayer` 脏区间 `dirty_ranges`；Firecracker 快照导出（`snapshot_block_device_sparse`）自动识别 `has_remote_backing == true` 的 sidecar，仅拷贝脏字节区间而对未触达远端 LBA 执行 `0` 次读取；`snapshot_vm_overlaybd` 仅打包脏块与墓碑生成增量 `ZFile + LsmBlockIndex` 层并直种本地 L2 缓存。
    - **可选独立 Docker 盘**：当 `CreateSandboxRequest.enable_docker_disk == true` 时，格式化 `<sandbox_root>/docker_var_lib.ext4`（默认 `docker_disk_mb = 256`，下限 `64 MiB`）挂载为 Guest 内 `/var/lib/docker`。
-   - **Firecracker Jailer 硬链接约束**：`FirecrackerJailerConfig`（`crates/stratabox-sandbox/src/jailer/`）默认 `chroot_base_dir = "/var/tmp/stratabox-jailer"`，将 `vmlinux` 与只读 EROFS `pmem` 层通过**硬链接**（zero-copy hardlink，保留同一 inode 以保障跨 VM `MAP_SHARED` 页缓存 100% 共享）注入 `<chroot_base_dir>/firecracker/<jail_id>/root`。**如果 `images_dir`、`vmlinux` 与 `chroot_base_dir` 跨挂载点/跨分区，硬链接将因 `EXDEV` 失败，只能退化为 bind-mount！**
+   - **Firecracker Jailer 硬链接与非 `MS_NODEV` 约束**：`FirecrackerJailerConfig`（`crates/stratabox-sandbox/src/jailer/`）默认 `chroot_base_dir = "/var/tmp/stratabox-jailer"`，将 `vmlinux` 与只读 EROFS `pmem` 层通过同卷硬链接注入 `<chroot_base_dir>/firecracker/<jail_id>/root`，并在阶段化挂载 `/dev/ublkbN` 或 `/dev/loopN` 块设备前校验 chroot 挂载点不含 `MS_NODEV`（可通过 `stratabox doctor` 预检 `ublk` 就绪度与 chroot `MS_NODEV` 状态）。
 
 ```mermaid
 flowchart TB
@@ -91,7 +93,7 @@ flowchart TB
             ROLayers["mounts/layers/{slug}-{sha12} (共享文件后端 EROFS 只读挂载, 0 /dev/loop)"]
             FuseSrv["mounts/fuse_cow/mnt (fuse.stratabox: 4 workers, 256 KiB DIO)"]
             SbxCtr["mounts/sandboxes/{sbx}/scratch/{upper,work} + merged (OverlayFS + Frozen openat2 I/O)"]
-            SbxVm["mounts/sandboxes/{sbx}/cow_upper_dirty.bin + docker_var_lib.ext4 + /dev/loopN"]
+            SbxVm["mounts/sandboxes/{sbx}/overlaybd_rw + overlaybd_volume.json + /dev/ublkbN (或 /dev/loopN)"]
             Snaps["snapshots/ (256 KiB 稀疏 SEEK_DATA/SEEK_HOLE 快照 + UFFD->File 物化)"]
             HostRt["host_runtime/{sbx}/aether.sock + state.json (绝不挂入 merged_dir)"]
         end
@@ -197,7 +199,7 @@ LABEL=stratabox-swap   none                        swap  defaults,pri=100,discar
 | :--- | :--- | :--- | :--- |
 | **Container + `LocalExt4`**（默认模式） | **`[当前已内置]` 原生硬配额**：`LinuxStorageProvider`（`quota/`, `provider/`）已将 `{upper,work}` 收拢至独立 `scratch/` 父目录，Mode A 通过 `ProjectIdPool (10000..=65000)` + `FS_XFLAG_PROJINHERIT` + `quotactl(Q_XSETQLIM / Q_SETQUOTA)` 强制执行 `scratch_quota_mb` 字节硬限额（`bhard`）与 inode 硬限额（`ihard`）；若底层卷未挂载 `pquota`/`prjquota`，自动回退 Mode B（`-N <inodes>` + `LO_FLAGS_AUTOCLEAR` loopback ext4）。 | **生产推荐挂载独立 XFS `pquota,ftype=1` NVMe 卷** 以运行零环回开销的 Mode A 原生项目配额。 | 1. 安全性由 `crates/stratabox-sandbox/src/seccomp/`（拦截 `SYS_quotactl` 与 `XFS_IOC_SWAPEXT` `0x586d`）兜底；<br/>2. `scratch/{upper,work}` 共享同一 `projid` 杜绝 copy-up 跨项目 `EXDEV`；<br/>3. `cleanup_rootfs` 自动归还 `projid` 并清零配额。 |
 | **Container + `Tmpfs`** | **源码已实现字节限额**（`mount_tmpfs_scratch` 传 `size=<quota>m,mode=0755`，`erofs.rs`），但：① `stratabox edge` CLI 未暴露 `--scratch-backend=tmpfs` `[Gap - P1]`；② 未传 `nr_inodes=` `[Gap - P1]`。 | **方案 B：短生命周期 / 无盘高密场景使用 `Tmpfs`**。要求 `size=<quota>m,nr_inodes=<N>,mode=0755`，适合单沙箱写入 `< 512 MiB`、高频创建销毁的任务。 | `tmpfs` 文件页计入宿主机 RAM/Swap 及对应 cgroup v2 `memory.current`（若沙箱写满 `upperdir` 会触发自身 cgroup OOM 而非打崩宿主机）；必须将 `scratch_quota_mb` 纳入节点内存预算。 |
-| **MicroVM / FullVM** | **逻辑容量已有硬限额**：`CowBlockEngine::write_at()`（`cow_block/`）超界返回 `ENOSPC`，物理脏文件 `cow_upper_dirty.bin` 最坏不超过 `total_bytes`（默认 `256 MiB`，可由 `scratch_quota_mb` 覆写），`docker_var_lib.ext4` 为固定大小（默认 `256 MiB`）。 | **卷级总容量预留 + `fsize` rlimit**。通过 Firecracker `jailer --resource-limit fsize=<bytes>`（`FirecrackerJailerConfig.resource_limit_fsize` 结构体已有字段，但 CLI 未暴露 `[Gap - P1]`）限制 VMM 快照文件上限，并按 `max_sandboxes × (vm_writable_disk_mb + docker_disk_mb + snapshot_mem_mb)` 核算 `/var/lib/stratabox/runtime` 容量。 | 需警惕多轮 Firecracker `Diff` 快照叠加（`DEFAULT_MAX_DIFF_CHAIN_DEPTH = 8`）与 `Full` 快照（`fc.mem.<gen>`）占满卷 B。 |
+| **MicroVM / FullVM** | **`[当前已内置]` 物理脏字节硬配额**：`ActiveRwLayer`（`overlaybd/active_rw.rs`）严格统计物理脏 4 KiB 块字节数并强制执行 `scratch_quota_mb`（或 `default_scratch_quota_mb`）硬上限，超界立即返回 `ENOSPC`，`discard` 通过 `fallocate(FALLOC_FL_PUNCH_HOLE)` 回收槽位；`docker_var_lib.ext4` 为固定大小（默认 `256 MiB`）。 | **卷级总容量预留 + `fsize` rlimit**。通过 Firecracker `jailer --resource-limit fsize=<bytes>` 限制 VMM 快照文件上限，并按 `max_sandboxes × (scratch_quota_mb + docker_disk_mb + snapshot_mem_mb)` 核算 `/var/lib/stratabox/runtime` 容量。 | 需结合 `DEFAULT_MAX_DIFF_CHAIN_DEPTH = 8` 核算多轮 Firecracker `Diff` 与 `Full` 内存快照上限，同时确保 `--firecracker-chroot-base` 所在分区不带 `nodev` 挂载标志。 |
 
 **XFS `pquota` 运维手动验证与工程接入参考（与内核 `quotactl` 等价）**：
 
@@ -232,15 +234,15 @@ xfs_quota -x -c 'report -pbih' /var/lib/stratabox/runtime
 
 **源码已落地的 4 重内核级防泄漏护栏**：
 1. **进程级私有 Mount Namespace**（`ops_cli/`）：`stratabox-daemon edge`/`cluster`/`bench` 在创建 Tokio 多线程运行时**之前**（单线程阶段），立即执行 `unshare(CLONE_NEWNS)` + `mount("/", MS_SLAVE | MS_REC)`。所有 `erofs`、`overlayfs`、`tmpfs`、`fuse.stratabox` 挂载均被禁锢在该私有命名空间中，绝不污染宿主机 `shared:1` 挂载树；即便 daemon 遭遇 `SIGKILL` 或 OOM，内核也会在最后一个持有该命名空间的进程退出后**原子自动卸载全部挂载**。
-2. **`MS_PRIVATE` 绑定根 + RAII 逆序卸载**（`erofs.rs`, `provider/`）：`mounts_root` 自绑定并设为 `MS_PRIVATE | MS_REC`；优雅退出或 `Drop` 按严格拓扑逆序清理：`overlayfs` → `/dev/loopN` → `tmpfs` → 只读 `erofs` → `FuseServer::shutdown()`（先写 `/sys/fs/fuse/connections/<minor>/abort` 唤醒阻塞读线程再卸载）→ `mounts_root`。
+2. **`MS_PRIVATE` 绑定根 + RAII 逆序卸载**（`erofs/`, `provider/`）：`mounts_root` 自绑定并设为 `MS_PRIVATE | MS_REC`（热升级重接时自动复用既有挂载点而不重复堆叠 `MS_BIND`）；优雅退出或 `Drop` 按严格拓扑逆序清理：`overlayfs` → `/dev/ublkbN` / `/dev/loopN` → `tmpfs` → 只读 `erofs` → `FuseServer::shutdown()`（先写 `/sys/fs/fuse/connections/<minor>/abort` 唤醒阻塞读线程再卸载）→ `mounts_root`。
 3. **共享只读 EROFS 挂载去重**（`provider/`）：同节点多个沙箱共用同一 `<safe_slug>-<sha256_12>` 挂载点，挂载表条目数仅与节点**不同只读层数 + 活跃沙箱数**呈线性关系，而非 `沙箱数 × 层数`。
-4. **Loop 设备自动回收**（`cow_block/`）：`CowBlockDevice` 绑定 `/dev/loopN` 时设置 `LO_FLAGS_AUTOCLEAR` 并持有 `O_CLOEXEC` keepalive FD；重启启动阶段由 `gc_stale_mounts_and_loops()`（`erofs.rs`）主动清理历史残留。
+4. **`ublk` 与 Loop 设备自动回收**（`ublk_dev/`, `cow_block/`）：`UblkDevice` 在 `detach()` / `Drop` 中执行 `STOP_DEV + DEL_DEV`（热升级时经 `quiesce_for_hot_upgrade()` 进入 `UBLK_S_DEV_QUIESCED` 供新进程 `recover_ublk` 接管）；`LoopFuseBlockDevice` 与 `CowBlockDevice` 绑定 `/dev/loopN` 时设置 `LO_FLAGS_AUTOCLEAR` 并持有 `O_CLOEXEC` keepalive FD；重启启动阶段由 `gc_stale_mounts_and_loops()`（`erofs/gc.rs`）统一清理死亡进程的孤儿 `/dev/ublkb*`、`/dev/loop*` 及残留挂载点。
 
 **生产高密节点的隐藏瓶颈与内核调优**：
 - **冷只读层挂载累积问题 `[Gap - P1]`**：`active_layer_mounts` 只在显式 `delete_layer` 时卸载，长期运行节点若拉取过数万个不同任务镜像，只读 EROFS 挂载点会持续累积，逼近内核 `fs.mount-max`（默认 `100000`）并占用内核 slab（`dentry`/`inode` cache）。必须配套第 2.5 节的引用计数冷层自动卸载机制，并在宿主机监控 `/proc/<daemon_pid>/mountinfo` 行数（建议单节点预警阈值 `4,000`，硬上限 `10,000`）。
-- **Loop 设备数与 FUSE 并发瓶颈（`[Gap - P1]` / `ublk` 演进 `[Gap - P2]`）**：
-  - 高密度 MicroVM/FullVM 节点（每 VM 占用 1 个 `/dev/loopN`）需在内核启动参数或 `/etc/modprobe.d/loop.conf` 配置 `options loop max_loop=1024`（并确保内核动态分配支持 `/dev/loop-control`）；
-  - `FuseServer` 当前硬编码 `DEFAULT_FUSE_WORKERS = 4`、`max_background = 64`、`congestion_threshold = 48`（`fuse_dev/`），生产高并发 256 KiB 按需读或 VM CoW 写入场景需按 CPU 核数动态扩充 worker 线程（建议 `min(16, num_cpus / 2)`，`[Gap - P1]`），中长期演进至 `ublk` / `io_uring` 零拷贝后端（`[Gap - P2]`）。
+- **`ublk_drv` 内核模块预加载与 FUSE 回退调优**：
+  - 生产高密 MicroVM/FullVM 节点推荐预加载 `modprobe ublk_drv`（使 `/dev/ublk-control` 就绪，由 `stratabox doctor` 自动校验），走纯 `io_uring` `IORING_OP_URING_CMD` 的 `/dev/ublkbN` 路径以绕过 FUSE 与 `/dev/loop` 竞争；若运行于未开启 `CONFIG_BLK_DEV_UBLK` 的受限内核而回退至 `LoopFuse`，建议配置 `options loop max_loop=1024`；
+  - `FuseServer` 当前默认 `DEFAULT_FUSE_WORKERS = 4`、`max_background = 64`、`congestion_threshold = 48`（`fuse_dev/`），超高并发 256 KiB 多设备 EROFS `--blobdev` 冷读场景可进一步暴露 worker 线程配置（`[Gap - P1]`）。
 
 ---
 
@@ -978,4 +980,4 @@ WantedBy=timers.target
 | **STG-07** | **`[Gap - P2]`** | `stratabox-storage`<br/>`erofs.rs` | `mkfs.erofs` 的 `-z<compressor>` 与 `--chunksize=262144` 为互斥分支，按需分块层当前以未压缩格式传输。 | 远端对象存储流量较 zstd 压缩大 `2x–3x`。 | 在对象存储传输层对每个 256 KiB chunk 独立 zstd 压缩，Edge 拉取解压后写入本地未压缩 L2 Cache。 |
 | **STG-08** | **`[当前已内置]`** | `stratabox-sandbox`, `stratabox-edge`<br/>`runtime/snapshots`, `uffd/remote`, `service/snapshots` | **已内置**：`SEEK_DATA`/`SEEK_HOLE` 256 KiB 稀疏快照发布至 SharedDir / Peer-Edge HTTP `Range` / S3 `Range`；冷节点第 1 克隆 `UFFD` 按需缺页启动 + 后台稀疏物化 $\rightarrow$ 第 2..N 克隆自动切换 `file` (`MAP_PRIVATE`) 共享页缓存；支持 `POST /v1/sandboxes/{id}/fork` (`1..128`) 与 `max_concurrent_snapshots` I/O 信号量。 | — | 已闭环。 |
 | **STG-09** | **`[Gap - P2]`** | `stratabox-storage`<br/>`backing/`, `compactor.rs` | `hydrate_file*()` 与 `compact_layers()` 为显式调用原语，缺少基于访问热度画像的自动预热编排。 | 需结合 CI/CD 执行预热。 | 采集 `FUSE_READ` 首次访问 chunk bitmap 自动生成热点预热清单。 |
-| **STG-10** | **`[Gap - P2]`** | `stratabox-storage`<br/>`cow_block/`, `fuse_dev/` | VM 可写 CoW 块设备与多设备 EROFS `--blobdev` 当前基于 `/dev/fuse` + `/dev/loopN`（与 Doc 02 `P2-3` 对齐）。 | 高 IOPS 随机读写存在 FUSE 上下文切换开销。 | 中长期基于 Linux 6.12+/7.0 `ublk_drv` + `io_uring` 实现零拷贝用户态块后端。 |
+| **STG-10** | **`[当前已内置]`** | `stratabox-storage`<br/>`overlaybd/`, `ublk_dev/`, `provider/` | **已内置**：MicroVM / FullVM 块存储采用原生 Rust **OverlayBD (`ZFile` 32 KiB 随机访问 zstd 帧 + 4 KiB `LsmBlockIndex` + WAL `ActiveRwLayer`)** + **`ublk` (`io_uring` `IORING_OP_URING_CMD`, `UBLK_F_USER_RECOVERY`)** `/dev/ublkbN` 驱动（无 `/dev/ublk-control` 时透明回退 `LoopFuse` `/dev/loopN`），配套 `OverlayBdSandboxSidecar` 零冷读稀疏快照导出与 `O(dirty_blocks)` `snapshot_vm_overlaybd` 增量提交。 | —（生产节点推荐 `modprobe ublk_drv` 并确保 `--firecracker-chroot-base` 非 `nodev` 挂载） | 已闭环。 |

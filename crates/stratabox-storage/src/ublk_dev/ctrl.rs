@@ -5,9 +5,9 @@ use super::abi::{
     UBLK_CMD_ADD_DEV, UBLK_CMD_DEL_DEV, UBLK_CMD_GET_DEV_INFO, UBLK_CMD_GET_PARAMS,
     UBLK_CMD_SET_PARAMS, UBLK_CMD_STOP_DEV, UBLK_CONTROL_PATH, UBLK_F_CMD_IOCTL_ENCODE,
     UBLK_F_USER_RECOVERY, UBLK_F_USER_RECOVERY_REISSUE, UBLK_PARAMS_V1_LEN,
-    UBLK_PARAM_TYPE_BASIC, UBLK_PARAM_TYPE_DEVT, UBLK_S_DEV_LIVE, UBLK_U_CMD_ADD_DEV,
-    UBLK_U_CMD_DEL_DEV, UBLK_U_CMD_GET_DEV_INFO, UBLK_U_CMD_GET_PARAMS, UBLK_U_CMD_SET_PARAMS,
-    UBLK_U_CMD_STOP_DEV,
+    UBLK_PARAM_TYPE_BASIC, UBLK_PARAM_TYPE_DEVT, UBLK_S_DEV_LIVE, UBLK_S_DEV_QUIESCED,
+    UBLK_U_CMD_ADD_DEV, UBLK_U_CMD_DEL_DEV, UBLK_U_CMD_GET_DEV_INFO, UBLK_U_CMD_GET_PARAMS,
+    UBLK_U_CMD_SET_PARAMS, UBLK_U_CMD_STOP_DEV,
 };
 use super::uring::Uring128;
 use crate::fs_util::path_to_cstring;
@@ -227,7 +227,7 @@ pub fn gc_stale_ublk_devices() -> usize {
             continue;
         };
         let owner_alive = info.ublksrv_pid > 0 && pid_is_alive(info.ublksrv_pid);
-        if info.state == UBLK_S_DEV_LIVE && owner_alive {
+        if (info.state == UBLK_S_DEV_LIVE || info.state == UBLK_S_DEV_QUIESCED) && owner_alive {
             continue;
         }
         let blk_path = ublk_block_dev_path(dev_id);
@@ -257,6 +257,47 @@ pub fn gc_stale_ublk_devices() -> usize {
         }
     }
     reclaimed
+}
+
+/// Stop and delete a specific kernel `ublk` device slot `/dev/ublkb{dev_id}`.
+pub fn detach_ublk_device_by_id(dev_id: u32) -> ApiResult<()> {
+    if !probe_ublk_available() {
+        return Ok(());
+    }
+    let mut ctrl = UblkCtrlClient::open()?;
+    let Ok((_, ioctl_enc)) = ctrl.get_dev_info(dev_id) else {
+        return Ok(());
+    };
+    let _ = ctrl.simple_dev_cmd(
+        dev_id,
+        ioctl_enc,
+        UBLK_U_CMD_STOP_DEV,
+        UBLK_CMD_STOP_DEV,
+        0,
+        "STOP_DEV",
+    );
+    ctrl.simple_dev_cmd(
+        dev_id,
+        ioctl_enc,
+        UBLK_U_CMD_DEL_DEV,
+        UBLK_CMD_DEL_DEV,
+        0,
+        "DEL_DEV",
+    )
+}
+
+/// Parse `/dev/ublkb<id>` and stop + delete the corresponding kernel `ublk` device slot.
+pub fn detach_ublk_device_by_path(dev_path: &Path) -> ApiResult<()> {
+    let Some(name) = dev_path.file_name().and_then(|n| n.to_str()) else {
+        return Ok(());
+    };
+    let Some(id_str) = name.strip_prefix("ublkb") else {
+        return Ok(());
+    };
+    let Ok(dev_id) = id_str.parse::<u32>() else {
+        return Ok(());
+    };
+    detach_ublk_device_by_id(dev_id)
 }
 
 fn pid_is_alive(pid: i32) -> bool {

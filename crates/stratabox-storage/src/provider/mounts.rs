@@ -4,15 +4,17 @@
 mod oci_cache;
 mod resolve;
 
+use super::overlaybd_vm::ProvisionedVmBlock;
 use super::{
     ActiveLayerMount, ActiveSandboxMount, LayerBacking, LayerRecord, LinuxStorageProvider,
     ProviderInner, ScratchBackend,
 };
 use crate::backing::LayerPinGuard;
-use crate::cow_block::{format_ext4_image, CowBlockDevice};
+use crate::cow_block::format_ext4_image;
 use crate::erofs::{mount_erofs_file_backed, mount_overlayfs, mount_tmpfs_scratch, unmount_clean};
 use crate::fs_util::{remove_any_entry, safe_layer_slug, with_keyed_lock};
 use crate::quota::{provision_scratch_quota, ActiveScratchQuota};
+use crate::ublk_dev::detach_ublk_device_by_path;
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
@@ -188,7 +190,8 @@ impl LinuxStorageProvider {
         for rec in &ordered_records {
             // Pure VM block disk/snapshot entries use `fallback_empty_lower` as placeholder; skip
             // adding `fallback_empty_lower` prematurely if real EROFS layers follow below it.
-            if self.inner.vm_block_catalog.contains_key(&rec.layer_id)
+            if (self.inner.vm_block_catalog.contains_key(&rec.layer_id)
+                || self.inner.overlaybd_catalog.contains_key(&rec.layer_id))
                 && matches!(
                     &rec.backing,
                     LayerBacking::Directory { dir_path } if dir_path == &self.inner.fallback_empty_lower
@@ -286,14 +289,14 @@ impl LinuxStorageProvider {
         let merged_dir = sandbox_root.join("merged");
 
         let rollback_scratch = |unmount_merged: bool,
-                                cow: Option<&Arc<CowBlockDevice>>,
+                                vm_blk: Option<&ProvisionedVmBlock>,
                                 tmpfs_dir: Option<&PathBuf>,
                                 quota: Option<ActiveScratchQuota>| {
             if unmount_merged {
                 let _ = unmount_clean(&merged_dir);
             }
-            if let Some(c) = cow {
-                let _ = c.detach();
+            if let Some(b) = vm_blk {
+                b.detach();
             }
             if let Some(td) = tmpfs_dir {
                 let _ = unmount_clean(td);
@@ -312,10 +315,18 @@ impl LinuxStorageProvider {
             return Err(e);
         }
 
-        // 3. Provision OverlayBD-style 256 KiB CoW block device (`/dev/loopN`) & optional docker disk for VMs.
-        let cow_block_dev = if matches!(spec.backend, BackendKind::MicroVm | BackendKind::FullVm) {
-            match self.provision_vm_cow_block_device(spec, &priority_layer_ids, &sandbox_root) {
-                Ok(cow) => Some(cow),
+        // 3. Provision OverlayBD (`ZFile + LSM + ActiveRwLayer`) + `ManagedBlockDevice` (`ublk` / `LoopFuse`)
+        //    or legacy `CowBlockDevice`, plus optional docker disk for VMs.
+        let vm_block = if matches!(spec.backend, BackendKind::MicroVm | BackendKind::FullVm) {
+            match self.provision_vm_block_attachment(
+                spec,
+                &priority_layer_ids,
+                &sandbox_root,
+                &mut layer_pins,
+                &mut pinned_layers,
+                &mut pinned_blobs,
+            ) {
+                Ok(blk) => Some(blk),
                 Err(e) => {
                     rollback_scratch(true, None, scratch_tmpfs_dir.as_ref(), scratch_quota);
                     return Err(e);
@@ -325,9 +336,7 @@ impl LinuxStorageProvider {
             None
         };
 
-        let writable_block_dev = cow_block_dev
-            .as_ref()
-            .map(|c| c.device_path().to_path_buf());
+        let writable_block_dev = vm_block.as_ref().map(ProvisionedVmBlock::device_path);
 
         let docker_block_dev = if spec.enable_docker_disk {
             let docker_path = sandbox_root.join("docker_var_lib.ext4");
@@ -336,7 +345,7 @@ impl LinuxStorageProvider {
             {
                 rollback_scratch(
                     true,
-                    cow_block_dev.as_ref(),
+                    vm_block.as_ref(),
                     scratch_tmpfs_dir.as_ref(),
                     scratch_quota,
                 );
@@ -347,6 +356,16 @@ impl LinuxStorageProvider {
             None
         };
 
+        let (managed_block_dev, overlaybd_vol, overlaybd_target, cow_block_dev) = match vm_block {
+            Some(ProvisionedVmBlock::OverlayBd {
+                managed,
+                volume,
+                target,
+            }) => (Some(managed), Some(volume), Some(target), None),
+            Some(ProvisionedVmBlock::LegacyCow(cow)) => (None, None, None, Some(cow)),
+            None => (None, None, None, None),
+        };
+
         self.inner.active_sandbox_mounts.insert(
             spec.sandbox_id.clone(),
             ActiveSandboxMount {
@@ -355,6 +374,9 @@ impl LinuxStorageProvider {
                 lower_dirs: lower_dirs.clone(),
                 scratch_tmpfs_dir,
                 scratch_quota,
+                managed_block_dev,
+                overlaybd_vol,
+                overlaybd_target,
                 cow_block_dev,
                 recovered_loop_dev: None,
                 layer_pins,
@@ -386,6 +408,8 @@ impl LinuxStorageProvider {
             if let Some(dev) = &rootfs.writable_block_dev {
                 if dev.starts_with("/dev/loop") {
                     let _ = crate::cow_block::detach_loop_device(dev);
+                } else if dev.to_string_lossy().starts_with("/dev/ublkb") {
+                    let _ = detach_ublk_device_by_path(dev);
                 }
             }
             if let Some(scratch_parent) = rootfs.upper_dir.parent() {
@@ -443,6 +467,8 @@ impl LinuxStorageProvider {
                 .then(|| p.to_path_buf())
         });
 
+        let rec_state = self.recover_sandbox_overlaybd_state(&sandbox_root, rootfs);
+
         self.inner.active_sandbox_mounts.insert(
             rootfs.sandbox_id.clone(),
             ActiveSandboxMount {
@@ -451,8 +477,11 @@ impl LinuxStorageProvider {
                 lower_dirs: rootfs.lower_dirs.clone(),
                 scratch_tmpfs_dir,
                 scratch_quota: None,
+                managed_block_dev: rec_state.managed_block_dev,
+                overlaybd_vol: rec_state.overlaybd_vol,
+                overlaybd_target: rec_state.overlaybd_target,
                 cow_block_dev: None,
-                recovered_loop_dev: rootfs.writable_block_dev.clone(),
+                recovered_loop_dev: rec_state.recovered_loop_dev,
                 layer_pins,
             },
         );

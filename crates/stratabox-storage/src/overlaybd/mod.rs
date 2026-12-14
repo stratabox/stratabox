@@ -33,12 +33,24 @@ pub trait BlockTargetOps: Send + Sync + 'static {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<usize, i32>;
 
     /// Write `data` at `offset`, returning bytes written or a positive `errno`.
-    fn write_at(&self, offset: u64, data: &[u8]) -> Result<usize, i32>;
+    fn write_at(&self, offset: u64, data: &[u8]) -> Result<usize, i32> {
+        let _ = (offset, data);
+        Err(libc::EROFS)
+    }
 
     /// Flush dirty data and metadata buffers to durable storage, returning `Ok(())` or a positive `errno`.
-    fn flush(&self) -> Result<(), i32>;
+    fn flush(&self) -> Result<(), i32> {
+        Ok(())
+    }
 
     /// Discard `[offset .. offset + len)` so subsequent reads return zeroed bytes without
     /// falling through to lower CoW layers.
-    fn discard(&self, offset: u64, len: u64) -> Result<(), i32>;
+    fn discard(&self, offset: u64, len: u64) -> Result<(), i32> {
+        let _ = (offset, len);
+        if self.is_writable() {
+            Ok(())
+        } else {
+            Err(libc::EROFS)
+        }
+    }
 }

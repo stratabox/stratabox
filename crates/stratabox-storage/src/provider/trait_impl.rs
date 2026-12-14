@@ -2,6 +2,7 @@
 
 use super::LinuxStorageProvider;
 use crate::oci::normalize_oci_layer_id;
+use crate::overlaybd::lsm_tree::has_overlaybd_layer_in_core;
 use async_trait::async_trait;
 use std::path::Path;
 use stratabox_proto::error::{ApiError, ApiResult};
@@ -80,6 +81,9 @@ impl StorageProvider for LinuxStorageProvider {
         self.inner
             .preserve_sandboxes_on_drop
             .store(preserve, std::sync::atomic::Ordering::SeqCst);
+        if preserve {
+            let _ = self.quiesce_for_hot_upgrade();
+        }
     }
 
     fn preserve_sandboxes_on_drop(&self) -> bool {
@@ -99,7 +103,11 @@ impl StorageProvider for LinuxStorageProvider {
         if self.inner.catalog.contains_key(layer_id)
             || self.inner.catalog.contains_key(canonical_id)
             || self.inner.vm_block_catalog.contains_key(layer_id)
+            || self.inner.overlaybd_catalog.contains_key(layer_id)
         {
+            return true;
+        }
+        if has_overlaybd_layer_in_core(self.inner.effective_block_store().core(), layer_id) {
             return true;
         }
         self.inner.backing_store.as_ref().is_some_and(|bs| {
@@ -168,6 +176,23 @@ impl StorageProvider for LinuxStorageProvider {
                         oci_config: rec.oci_config.clone(),
                     });
                 }
+            }
+        }
+        if has_overlaybd_layer_in_core(self.inner.effective_block_store().core(), layer_id)
+            && self
+                .register_overlaybd_layer(layer_id, LayerKind::Workspace)
+                .is_ok()
+        {
+            if let Some(r) = self.inner.catalog.get(layer_id) {
+                let rec = r.value();
+                return Some(LayerInfo {
+                    layer_id: rec.layer_id.clone(),
+                    kind: rec.kind,
+                    size_bytes: rec.size_bytes,
+                    sha256: rec.sha256.clone(),
+                    edge_ids: Vec::new(),
+                    oci_config: rec.oci_config.clone(),
+                });
             }
         }
         None

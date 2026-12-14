@@ -8,49 +8,19 @@ pub(super) mod loop_fuse;
 pub mod queue;
 pub mod uring;
 
+pub use crate::overlaybd::BlockTargetOps as UblkBlockTarget;
 pub use device::{
-    gc_stale_ublk_devices, probe_ublk_available, LoopFuseBlockDevice, UblkDevice,
+    detach_ublk_device_by_id, detach_ublk_device_by_path, gc_stale_ublk_devices,
+    probe_ublk_available, LoopFuseBlockDevice, UblkDevice,
 };
 pub use queue::execute_ublk_io_op;
 
 use abi::UBLK_LOGICAL_BLOCK_SIZE;
 use crate::fuse_dev::FuseServer;
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use stratabox_proto::error::{ApiError, ApiResult};
-
-/// Storage target trait exposed as a Linux block device via [`UblkDevice`] or [`LoopFuseBlockDevice`].
-pub trait UblkBlockTarget: Send + Sync + 'static {
-    /// Logical capacity in bytes (non-zero multiple of 4096).
-    fn size_bytes(&self) -> u64;
-
-    /// Whether write and discard commands are permitted on this target.
-    fn is_writable(&self) -> bool;
-
-    /// Read bytes starting at `offset` into `buf`, returning bytes copied or a positive `errno`.
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<usize, i32>;
-
-    /// Write `data` starting at `offset`, returning bytes written or a positive `errno`.
-    fn write_at(&self, offset: u64, data: &[u8]) -> Result<usize, i32> {
-        let _ = (offset, data);
-        Err(libc::EROFS)
-    }
-
-    /// Flush durable state to backing storage (`REQ_OP_FLUSH` / `fsync`).
-    fn flush(&self) -> Result<(), i32> {
-        Ok(())
-    }
-
-    /// Punch hole or record a zeroed discard tombstone across `[offset, offset + len)`.
-    fn discard(&self, offset: u64, len: u64) -> Result<(), i32> {
-        let _ = (offset, len);
-        if self.is_writable() {
-            Ok(())
-        } else {
-            Err(libc::EROFS)
-        }
-    }
-}
 
 /// Kernel block attachment preference for [`ManagedBlockDevice::attach`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -88,15 +58,19 @@ impl ManagedBlockDevice {
             )));
         }
 
-        match mode {
-            BlockBackendMode::UblkOnly => UblkDevice::attach(target).map(Self::Ublk),
+        let dev = match mode {
+            BlockBackendMode::UblkOnly => UblkDevice::attach(target).map(Self::Ublk)?,
             BlockBackendMode::LoopFuseOnly => {
-                LoopFuseBlockDevice::attach(target, fallback_fuse).map(Self::LoopFuse)
+                LoopFuseBlockDevice::attach(target, fallback_fuse).map(Self::LoopFuse)?
             }
             BlockBackendMode::Auto => {
                 if probe_ublk_available() {
                     match UblkDevice::attach(Arc::clone(&target)) {
-                        Ok(dev) => return Ok(Self::Ublk(dev)),
+                        Ok(dev) => {
+                            let managed = Self::Ublk(dev);
+                            disable_block_device_readahead(managed.device_path());
+                            return Ok(managed);
+                        }
                         Err(err) => {
                             tracing::warn!(
                                 error = %err,
@@ -105,14 +79,18 @@ impl ManagedBlockDevice {
                         }
                     }
                 }
-                LoopFuseBlockDevice::attach(target, fallback_fuse).map(Self::LoopFuse)
+                LoopFuseBlockDevice::attach(target, fallback_fuse).map(Self::LoopFuse)?
             }
-        }
+        };
+        disable_block_device_readahead(dev.device_path());
+        Ok(dev)
     }
 
     /// Reattach a quiesced `/dev/ublkb{dev_id}` after a daemon hot-upgrade.
     pub fn recover_ublk(dev_id: u32, target: Arc<dyn UblkBlockTarget>) -> ApiResult<Self> {
-        UblkDevice::recover_existing(dev_id, target).map(Self::Ublk)
+        let dev = UblkDevice::recover_existing(dev_id, target).map(Self::Ublk)?;
+        disable_block_device_readahead(dev.device_path());
+        Ok(dev)
     }
 
     /// Kernel block device node path (`/dev/ublkbN` or `/dev/loopN`).
@@ -183,5 +161,12 @@ impl ManagedBlockDevice {
             Self::Ublk(d) => d.detach(),
             Self::LoopFuse(d) => d.detach(),
         }
+    }
+}
+
+fn disable_block_device_readahead(dev_path: &Path) {
+    if let Some(name) = dev_path.file_name().and_then(|n| n.to_str()) {
+        let sysfs_ra = format!("/sys/block/{name}/queue/read_ahead_kb");
+        let _ = fs::write(sysfs_ra, b"0\n");
     }
 }

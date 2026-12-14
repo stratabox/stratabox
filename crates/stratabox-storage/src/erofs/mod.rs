@@ -1,14 +1,16 @@
 //! EROFS image builder (`/usr/bin/mkfs.erofs`), file-backed kernel `mount(2)` helpers,
 //! `overlayfs`/`tmpfs` composition, and private bind-root mount isolation.
 
-use crate::cow_block::gc_stale_loop_devices;
+mod gc;
+
+pub use gc::gc_stale_mounts_and_loops;
+
 use crate::fs_util::{path_to_cstring, sha256_file};
-use crate::orphan_gc::mountinfo::{read_system_mounts, MountInfoRecord};
+use crate::orphan_gc::mountinfo::read_system_mounts;
 use nix::errno::Errno;
 use nix::mount::{mount, umount2, MntFlags, MsFlags};
 use nix::sched::{unshare, CloneFlags};
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use stratabox_proto::constants::ON_DEMAND_CHUNK_BYTES;
@@ -187,85 +189,6 @@ pub fn enter_private_mount_namespace() -> ApiResult<()> {
     Ok(())
 }
 
-/// Self-healing startup GC: scan `/proc/self/mountinfo` (falling back to `/proc/mounts`) for any
-/// pre-existing mountpoints under `roots`, detach stale `/dev/loop*` devices backed by files under
-/// `roots`, and `umount2(..., MNT_DETACH)` mountpoints deepest-first (`overlay` -> `fuse` -> `erofs` -> bind roots).
-pub fn gc_stale_mounts_and_loops(roots: &[&Path]) -> usize {
-    let mut prefixes: Vec<PathBuf> = Vec::new();
-    for &r in roots {
-        if r.as_os_str().is_empty() || r == Path::new("/") {
-            continue;
-        }
-        if !prefixes.iter().any(|p| p == r) {
-            prefixes.push(r.to_path_buf());
-        }
-        if let Ok(canon) = fs::canonicalize(r) {
-            if canon != Path::new("/") && !prefixes.iter().any(|p| p == &canon) {
-                prefixes.push(canon);
-            }
-        }
-    }
-    if prefixes.is_empty() {
-        return 0;
-    }
-
-    let mut cleaned = gc_stale_loop_devices(&prefixes);
-
-    let entries = collect_matching_mounts(&prefixes);
-    for m in entries {
-        if m.fstype.starts_with("fuse") && m.dev_major == 0 && m.dev_minor > 0 {
-            let abort_ctl = format!("/sys/fs/fuse/connections/{}/abort", m.dev_minor);
-            if let Ok(mut f) = OpenOptions::new().write(true).open(&abort_ctl) {
-                let _ = f.write_all(b"1\n");
-            }
-        }
-        match umount2(&m.mount_point, MntFlags::empty()) {
-            Ok(()) => {
-                cleaned += 1;
-            }
-            Err(Errno::EINVAL | Errno::ENOENT) => {}
-            Err(_) => {
-                if umount2(&m.mount_point, MntFlags::MNT_DETACH).is_ok() {
-                    cleaned += 1;
-                }
-            }
-        }
-    }
-
-    cleaned += gc_stale_loop_devices(&prefixes);
-    cleaned
-}
-
-fn collect_matching_mounts(prefixes: &[PathBuf]) -> Vec<MountInfoRecord> {
-    let Ok(all_mounts) = read_system_mounts() else {
-        return Vec::new();
-    };
-    let mut out: Vec<MountInfoRecord> = all_mounts
-        .into_iter()
-        .filter(|m| prefixes.iter().any(|p| m.mount_point.starts_with(p)))
-        .collect();
-
-    // Sort deepest paths first (`overlay` -> `fuse` -> `erofs` -> loopback `scratch` -> bind roots),
-    // peeling `overlay` mounts off before equal-depth underlying scratch mounts, and breaking ties
-    // by reverse `mount_id` so stacked mounts on the same directory peel off top-down.
-    out.sort_by(|a, b| {
-        let key_a = (
-            a.mount_point.components().count(),
-            u8::from(a.fstype == "overlay"),
-            a.mount_id,
-            a.mount_point.as_os_str().len(),
-        );
-        let key_b = (
-            b.mount_point.components().count(),
-            u8::from(b.fstype == "overlay"),
-            b.mount_id,
-            b.mount_point.as_os_str().len(),
-        );
-        key_b.cmp(&key_a)
-    });
-    out
-}
-
 /// Attempt `init_private_mounts_root(mounts_root)`, returning `Ok(true)` when isolated eagerly,
 /// or `Ok(false)` when running without `CAP_SYS_ADMIN` (`EPERM` / `EACCES`) so non-mounting
 /// catalog operations (`import_directory`, `import_layer_file`, `set_layer_oci_config`) succeed
@@ -278,38 +201,42 @@ pub(crate) fn init_private_mounts_root_or_defer(mounts_root: &Path) -> ApiResult
         ))
     })?;
 
-    match mount(
-        Some(mounts_root),
-        mounts_root,
-        None::<&str>,
-        MsFlags::MS_BIND,
-        None::<&str>,
-    ) {
-        Ok(()) => {}
-        Err(Errno::EPERM | Errno::EACCES | Errno::ENOSYS) => return Ok(false),
-        Err(e) => {
-            return Err(ApiError::internal(format!(
-                "MS_BIND on mounts_root {} failed: {e}",
-                mounts_root.display()
-            )));
+    if !is_exact_mountpoint(mounts_root) {
+        match mount(
+            Some(mounts_root),
+            mounts_root,
+            None::<&str>,
+            MsFlags::MS_BIND,
+            None::<&str>,
+        ) {
+            Ok(()) => {}
+            Err(Errno::EPERM | Errno::EACCES | Errno::ENOSYS) => return Ok(false),
+            Err(e) => {
+                return Err(ApiError::internal(format!(
+                    "MS_BIND on mounts_root {} failed: {e}",
+                    mounts_root.display()
+                )));
+            }
         }
     }
 
-    if let Err(e) = mount(
+    match mount(
         None::<&str>,
         mounts_root,
         None::<&str>,
         MsFlags::MS_PRIVATE | MsFlags::MS_REC,
         None::<&str>,
     ) {
-        let _ = umount2(mounts_root, MntFlags::MNT_DETACH);
-        return Err(ApiError::internal(format!(
-            "MS_PRIVATE | MS_REC on mounts_root {} failed: {e}",
-            mounts_root.display()
-        )));
+        Ok(()) => Ok(true),
+        Err(Errno::EPERM | Errno::EACCES | Errno::ENOSYS) => Ok(false),
+        Err(e) => {
+            let _ = umount2(mounts_root, MntFlags::MNT_DETACH);
+            Err(ApiError::internal(format!(
+                "MS_PRIVATE | MS_REC on mounts_root {} failed: {e}",
+                mounts_root.display()
+            )))
+        }
     }
-
-    Ok(true)
 }
 
 /// Bind-mount `mounts_root` onto itself and set propagation to `MS_PRIVATE | MS_REC`.
@@ -325,19 +252,21 @@ pub fn init_private_mounts_root(mounts_root: &Path) -> ApiResult<()> {
         ))
     })?;
 
-    mount(
-        Some(mounts_root),
-        mounts_root,
-        None::<&str>,
-        MsFlags::MS_BIND,
-        None::<&str>,
-    )
-    .map_err(|e| {
-        ApiError::internal(format!(
-            "MS_BIND on mounts_root {} failed: {e}",
-            mounts_root.display()
-        ))
-    })?;
+    if !is_exact_mountpoint(mounts_root) {
+        mount(
+            Some(mounts_root),
+            mounts_root,
+            None::<&str>,
+            MsFlags::MS_BIND,
+            None::<&str>,
+        )
+        .map_err(|e| {
+            ApiError::internal(format!(
+                "MS_BIND on mounts_root {} failed: {e}",
+                mounts_root.display()
+            ))
+        })?;
+    }
 
     if let Err(e) = mount(
         None::<&str>,
@@ -354,6 +283,16 @@ pub fn init_private_mounts_root(mounts_root: &Path) -> ApiResult<()> {
     }
 
     Ok(())
+}
+
+fn is_exact_mountpoint(target: &Path) -> bool {
+    let Ok(mounts) = read_system_mounts() else {
+        return false;
+    };
+    let canon = fs::canonicalize(target).ok();
+    mounts.iter().any(|m| {
+        m.mount_point == target || canon.as_ref().is_some_and(|c| m.mount_point == *c)
+    })
 }
 
 /// Mount an immutable EROFS image file directly onto `mount_dir` via file-backed EROFS

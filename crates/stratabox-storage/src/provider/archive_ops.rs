@@ -335,7 +335,8 @@ impl LinuxStorageProvider {
 
     pub(super) fn delete_layer_blocking(&self, layer_id: &str) -> ApiResult<bool> {
         with_keyed_lock(&self.inner.catalog_reg_locks, layer_id.to_string(), || {
-            let removed_vm = self.inner.vm_block_catalog.remove(layer_id).is_some();
+            let removed_vm = self.inner.vm_block_catalog.remove(layer_id).is_some()
+                || self.inner.overlaybd_catalog.remove(layer_id).is_some();
             let Some((_, rec)) = self.inner.catalog.remove(layer_id) else {
                 return Ok(removed_vm);
             };

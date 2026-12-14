@@ -1,6 +1,9 @@
 //! Pure-Rust Linux `ublk` (`/dev/ublkcN` + `/dev/ublkbN`) device lifecycle and hot-upgrade recovery.
 
-pub use super::ctrl::{gc_stale_ublk_devices, probe_ublk_available};
+pub use super::ctrl::{
+    detach_ublk_device_by_id, detach_ublk_device_by_path, gc_stale_ublk_devices,
+    probe_ublk_available,
+};
 pub use super::loop_fuse::LoopFuseBlockDevice;
 
 use super::abi::{

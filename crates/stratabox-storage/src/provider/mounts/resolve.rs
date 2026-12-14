@@ -2,6 +2,7 @@
 
 use crate::backing::LayerPinGuard;
 use crate::oci::normalize_oci_layer_id;
+use crate::overlaybd::lsm_tree::has_overlaybd_layer_in_core;
 use crate::provider::{LayerBacking, LayerRecord, LinuxStorageProvider};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -37,6 +38,12 @@ impl LinuxStorageProvider {
                 let canon_rec = self.register_on_demand_remote_layer_arc(canonical_id)?;
                 return Ok(self.alias_catalog_layer(layer_id, &canon_rec));
             }
+            if has_overlaybd_layer_in_core(bs.core(), layer_id) {
+                self.register_overlaybd_layer(layer_id, LayerKind::Workspace)?;
+                if let Some(rec) = self.inner.catalog.get(layer_id) {
+                    return Ok(Arc::clone(rec.value()));
+                }
+            }
             if bs.has_block_snapshot(layer_id) {
                 self.register_vm_block_snapshot(layer_id, LayerKind::Workspace, layer_id)?;
                 if let Some(rec) = self.inner.catalog.get(layer_id) {
@@ -48,6 +55,11 @@ impl LinuxStorageProvider {
                 if let Some(rec) = self.inner.catalog.get(layer_id) {
                     return Ok(Arc::clone(rec.value()));
                 }
+            }
+        } else if has_overlaybd_layer_in_core(self.inner.local_block_store.core(), layer_id) {
+            self.register_overlaybd_layer(layer_id, LayerKind::Workspace)?;
+            if let Some(rec) = self.inner.catalog.get(layer_id) {
+                return Ok(Arc::clone(rec.value()));
             }
         }
 
@@ -111,6 +123,27 @@ impl LinuxStorageProvider {
                 evictor.register_layer_blob(requested_id, bid);
                 if pinned_blobs.insert(bid.clone()) {
                     layer_pins.push(evictor.pin_blob(bid));
+                }
+            }
+            if let Some(obd_rec) = self.inner.overlaybd_catalog.get(&rec.layer_id) {
+                evictor.register_layer_blob(&rec.layer_id, &obd_rec.meta.zfile_blob_id);
+                if pinned_blobs.insert(obd_rec.meta.zfile_blob_id.clone()) {
+                    layer_pins.push(evictor.pin_blob(&obd_rec.meta.zfile_blob_id));
+                }
+                for anc_id in &obd_rec.meta.parent_layers {
+                    if pinned_layers.insert(anc_id.clone()) {
+                        layer_pins.push(evictor.pin_layer(anc_id));
+                    }
+                    let anc_blob = self
+                        .inner
+                        .overlaybd_catalog
+                        .get(anc_id)
+                        .map(|r| r.meta.zfile_blob_id.clone())
+                        .unwrap_or_else(|| format!("obd_zfile:{anc_id}"));
+                    evictor.register_layer_blob(anc_id, &anc_blob);
+                    if pinned_blobs.insert(anc_blob.clone()) {
+                        layer_pins.push(evictor.pin_blob(&anc_blob));
+                    }
                 }
             }
             if let Some(vm_rec) = self.inner.vm_block_catalog.get(&rec.layer_id) {

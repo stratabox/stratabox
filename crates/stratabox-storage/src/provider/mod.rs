@@ -17,12 +17,17 @@ mod catalog;
 mod config;
 mod diff;
 mod mounts;
+mod orphan_ops;
+mod overlaybd_vm;
 #[cfg(test)]
 mod tests;
 mod trait_impl;
 mod vm_cow;
 
-pub use config::{LayerBacking, LayerRecord, ScratchBackend, StorageConfig, VmBlockLayerRecord};
+pub use config::{
+    LayerBacking, LayerRecord, OverlayBdCatalogRecord, ScratchBackend, StorageConfig,
+    VmBlockLayerRecord,
+};
 
 use crate::backing::{
     ChunkedBackingStore, L2ChunkEvictor, LayerPinGuard, LocalDirBackend, S3BackendConfig,
@@ -35,14 +40,13 @@ use crate::erofs::{
 use crate::fs_util::{is_on_tmpfs, remove_any_entry, writable_fallback_base_dir};
 use crate::fuse_dev::FuseServer;
 use crate::orphan_gc::{
-    create_and_lock_fallback_ext4_dir, gc_orphan_fallback_ext4_dirs,
-    gc_orphan_fallback_ext4_dirs_in, gc_orphan_fc_dirs, gc_orphan_fc_dirs_in,
-    gc_orphan_fncall_pool_dirs, gc_orphan_fncall_pool_dirs_in, gc_orphan_stratabox_cgroups,
-    gc_orphan_stratabox_cgroups_excluding, CgroupCleanupReport, FallbackOwnerLock,
-    OrphanCleanupReport,
+    create_and_lock_fallback_ext4_dir, gc_orphan_fallback_ext4_dirs, gc_orphan_fc_dirs,
+    gc_orphan_fncall_pool_dirs, gc_orphan_stratabox_cgroups, FallbackOwnerLock,
 };
+use crate::overlaybd::OverlayBdVolume;
 use crate::quota::{ActiveScratchQuota, ProjectIdPool, ScratchQuotaStatus};
 use crate::stats::{DetailedStorageStats, StorageMetrics};
+use crate::ublk_dev::{detach_ublk_device_by_path, ManagedBlockDevice};
 use dashmap::DashMap;
 use parking_lot::Mutex;
 use std::fs;
@@ -66,6 +70,9 @@ pub(super) struct ActiveSandboxMount {
     pub(super) lower_dirs: Vec<PathBuf>,
     pub(super) scratch_tmpfs_dir: Option<PathBuf>,
     pub(super) scratch_quota: Option<ActiveScratchQuota>,
+    pub(super) managed_block_dev: Option<Arc<ManagedBlockDevice>>,
+    pub(super) overlaybd_vol: Option<Arc<OverlayBdVolume>>,
+    pub(super) overlaybd_target: Option<Arc<overlaybd_vm::SandboxOverlayBdTarget>>,
     pub(super) cow_block_dev: Option<Arc<CowBlockDevice>>,
     pub(super) recovered_loop_dev: Option<PathBuf>,
     pub(super) layer_pins: Vec<LayerPinGuard>,
@@ -84,11 +91,13 @@ pub(super) struct ProviderInner {
     pub(super) fallback_empty_lower: PathBuf,
     pub(super) catalog: DashMap<String, Arc<LayerRecord>>,
     pub(super) vm_block_catalog: DashMap<String, Arc<VmBlockLayerRecord>>,
+    pub(super) overlaybd_catalog: DashMap<String, Arc<OverlayBdCatalogRecord>>,
     pub(super) oci_sources: DashMap<String, String>,
     pub(super) catalog_reg_locks: DashMap<String, Arc<Mutex<()>>>,
     pub(super) oci_convert_locks: DashMap<String, Arc<Mutex<()>>>,
     pub(super) layer_mount_locks: DashMap<String, Arc<Mutex<()>>>,
     pub(super) vm_template_locks: DashMap<u64, Arc<Mutex<()>>>,
+    pub(super) vm_obd_template_locks: DashMap<u64, Arc<Mutex<()>>>,
     /// Keyed by `<safe_slug>-<sha256_12>` so co-located sandboxes share one EROFS mount while tag
     /// updates do not disturb already-mounted versions.
     pub(super) active_layer_mounts: DashMap<String, ActiveLayerMount>,
@@ -162,15 +171,29 @@ impl ProviderInner {
         if let Err(e) = unmount_clean(&active.merged_dir) {
             first_err.get_or_insert(e);
         }
+        if let Some(managed) = &active.managed_block_dev {
+            if let Err(e) = managed.detach() {
+                first_err.get_or_insert(e);
+            }
+        }
         if let Some(cow) = &active.cow_block_dev {
             if let Err(e) = cow.detach() {
                 first_err.get_or_insert(e);
             }
-        } else if let Some(loop_dev) = &active.recovered_loop_dev {
-            if loop_dev.starts_with("/dev/loop") {
-                let _ = crate::cow_block::detach_loop_device(loop_dev);
+        } else if active.managed_block_dev.is_none() {
+            if let Some(rec_dev) = &active.recovered_loop_dev {
+                if rec_dev.starts_with("/dev/loop") {
+                    let _ = crate::cow_block::detach_loop_device(rec_dev);
+                } else if rec_dev.to_string_lossy().starts_with("/dev/ublkb") {
+                    let _ = detach_ublk_device_by_path(rec_dev);
+                }
             }
         }
+        active.overlaybd_target.take();
+        active.overlaybd_vol.take();
+        active.managed_block_dev.take();
+        active.cow_block_dev.take();
+
         if let Some(tmpfs_dir) = &active.scratch_tmpfs_dir {
             if let Err(e) = unmount_clean(tmpfs_dir) {
                 first_err.get_or_insert(e);
@@ -196,6 +219,14 @@ impl ProviderInner {
 
     fn shutdown_blocking_cleanup(&self) {
         if self.preserve_sandboxes_on_drop.load(Ordering::SeqCst) {
+            for entry in self.active_sandbox_mounts.iter() {
+                if let Some(target) = &entry.value().overlaybd_target {
+                    let _ = target.force_refresh_sidecar();
+                }
+                if let Some(dev) = &entry.value().managed_block_dev {
+                    let _ = dev.quiesce_for_hot_upgrade();
+                }
+            }
             return;
         }
         let sbx_keys: Vec<SandboxId> = self
@@ -227,6 +258,7 @@ impl ProviderInner {
         }
 
         if self.mounts_root_isolated.swap(false, Ordering::SeqCst) {
+            let _ = gc_stale_mounts_and_loops(&[&self.mounts_root]);
             let _ = unmount_clean(&self.mounts_root);
         }
 
@@ -381,11 +413,13 @@ impl LinuxStorageProvider {
                 fallback_empty_lower,
                 catalog: DashMap::new(),
                 vm_block_catalog: DashMap::new(),
+                overlaybd_catalog: DashMap::new(),
                 oci_sources: DashMap::new(),
                 catalog_reg_locks: DashMap::new(),
                 oci_convert_locks: DashMap::new(),
                 layer_mount_locks: DashMap::new(),
                 vm_template_locks: DashMap::new(),
+                vm_obd_template_locks: DashMap::new(),
                 active_layer_mounts: DashMap::new(),
                 active_sandbox_mounts: DashMap::new(),
                 projid_pool: Arc::new(ProjectIdPool::default()),
@@ -440,57 +474,6 @@ impl LinuxStorageProvider {
     /// when `root_dir` resides on `tmpfs`).
     pub fn ext4_root(&self) -> &Path {
         &self.inner.ext4_root
-    }
-
-    /// Scan `/var/tmp` and clean up orphaned `stratabox-storage-ext4-*` fallback directories.
-    pub fn cleanup_orphan_fallback_dirs() -> OrphanCleanupReport {
-        gc_orphan_fallback_ext4_dirs()
-    }
-
-    /// Scan `base_dir` and clean up orphaned `stratabox-storage-ext4-*` fallback directories
-    /// using the specified `legacy_grace_period` for directories lacking `.owner.lock`.
-    pub fn cleanup_orphan_fallback_dirs_in(
-        base_dir: &Path,
-        legacy_grace_period: std::time::Duration,
-    ) -> OrphanCleanupReport {
-        gc_orphan_fallback_ext4_dirs_in(base_dir, legacy_grace_period)
-    }
-
-    /// Scan `/tmp` (and `$TMPDIR`) and clean up orphaned `stratabox-fncall-pool-*` dirs.
-    pub fn cleanup_orphan_fncall_pool_dirs() -> OrphanCleanupReport {
-        gc_orphan_fncall_pool_dirs()
-    }
-
-    /// Scan `base_dir` and clean up orphaned `stratabox-fncall-pool-*` dirs.
-    pub fn cleanup_orphan_fncall_pool_dirs_in(
-        base_dir: &Path,
-        legacy_grace_period: std::time::Duration,
-    ) -> OrphanCleanupReport {
-        gc_orphan_fncall_pool_dirs_in(base_dir, legacy_grace_period)
-    }
-
-    /// Scan `/tmp` (and `$TMPDIR`) and clean up orphaned non-jailer `stratabox-fc-*` workdirs.
-    pub fn cleanup_orphan_fc_dirs() -> OrphanCleanupReport {
-        gc_orphan_fc_dirs()
-    }
-
-    /// Scan `base_dir` and clean up orphaned non-jailer `stratabox-fc-*` workdirs.
-    pub fn cleanup_orphan_fc_dirs_in(
-        base_dir: &Path,
-        legacy_grace_period: std::time::Duration,
-    ) -> OrphanCleanupReport {
-        gc_orphan_fc_dirs_in(base_dir, legacy_grace_period)
-    }
-
-    /// Scan `/sys/fs/cgroup` and remove empty orphaned `stratabox-*` cgroup directories.
-    pub fn cleanup_orphan_cgroups() -> CgroupCleanupReport {
-        gc_orphan_stratabox_cgroups()
-    }
-
-    /// Scan `/sys/fs/cgroup` and remove empty orphaned `stratabox-*` cgroup directories,
-    /// excluding any top-level names in `skip_names`.
-    pub fn cleanup_orphan_cgroups_excluding(skip_names: &[String]) -> CgroupCleanupReport {
-        gc_orphan_stratabox_cgroups_excluding(skip_names)
     }
 
     /// Persistent `ext4`-backed directory where compiled EROFS images and OCI manifests live.
