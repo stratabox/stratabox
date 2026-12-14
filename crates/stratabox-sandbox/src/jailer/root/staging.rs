@@ -6,7 +6,7 @@ use crate::jailer::{StagedFile, StagedSnapshotPaths, StagingMethod};
 use std::ffi::CString;
 use std::fs;
 use std::io;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use stratabox_proto::error::{ApiError, ApiResult};
 
@@ -185,6 +185,19 @@ impl JailedSandboxRoot {
             )));
         }
 
+        let host_dst = self.host_path_for(&jail_rel_path)?;
+        let jail_path = self.jail_path_for(&jail_rel_path)?;
+        self.ensure_parent_dirs_traversable(&host_dst)?;
+        if meta.file_type().is_block_device() {
+            let parent_dir = host_dst.parent().unwrap_or(&self.root_dir);
+            let parent_c = cstr_path(parent_dir)?;
+            validate_block_device_jail_mount_flags(
+                existing_mount_vfs_flags(&parent_c),
+                &canonical_src,
+                &self.config.chroot_base_dir,
+            )?;
+        }
+
         chown_path(&canonical_src, self.config.uid, self.config.gid)?;
         fs::set_permissions(&canonical_src, fs::Permissions::from_mode(0o660)).map_err(|e| {
             ApiError::internal(format!(
@@ -192,10 +205,6 @@ impl JailedSandboxRoot {
                 canonical_src.display()
             ))
         })?;
-
-        let host_dst = self.host_path_for(&jail_rel_path)?;
-        let jail_path = self.jail_path_for(&jail_rel_path)?;
-        self.ensure_parent_dirs_traversable(&host_dst)?;
         self.clear_existing_target(&host_dst);
 
         match fs::hard_link(&canonical_src, &host_dst) {
@@ -397,41 +406,83 @@ impl JailedSandboxRoot {
 }
 
 fn existing_mount_vfs_flags(cpath: &CString) -> libc::c_ulong {
-    const ST_NOSUID: libc::c_ulong = 2;
-    const ST_NODEV: libc::c_ulong = 4;
-    const ST_NOEXEC: libc::c_ulong = 8;
-    const ST_SYNCHRONOUS: libc::c_ulong = 16;
-    const ST_NOATIME: libc::c_ulong = 1024;
-    const ST_NODIRATIME: libc::c_ulong = 2048;
-    const ST_RELATIME: libc::c_ulong = 4096;
+    const FLAG_MAP: &[(libc::c_ulong, libc::c_ulong)] = &[
+        (2, libc::MS_NOSUID),
+        (4, libc::MS_NODEV),
+        (8, libc::MS_NOEXEC),
+        (16, libc::MS_SYNCHRONOUS),
+        (1024, libc::MS_NOATIME),
+        (2048, libc::MS_NODIRATIME),
+        (4096, libc::MS_RELATIME),
+    ];
 
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(cpath.as_ptr(), &mut st) } != 0 {
         return 0;
     }
 
-    let f = st.f_flag;
     let mut flags: libc::c_ulong = 0;
-    if (f & ST_NOSUID) != 0 {
-        flags |= libc::MS_NOSUID;
-    }
-    if (f & ST_NODEV) != 0 {
-        flags |= libc::MS_NODEV;
-    }
-    if (f & ST_NOEXEC) != 0 {
-        flags |= libc::MS_NOEXEC;
-    }
-    if (f & ST_SYNCHRONOUS) != 0 {
-        flags |= libc::MS_SYNCHRONOUS;
-    }
-    if (f & ST_NOATIME) != 0 {
-        flags |= libc::MS_NOATIME;
-    }
-    if (f & ST_NODIRATIME) != 0 {
-        flags |= libc::MS_NODIRATIME;
-    }
-    if (f & ST_RELATIME) != 0 {
-        flags |= libc::MS_RELATIME;
+    for &(st_bit, ms_bit) in FLAG_MAP {
+        if (st.f_flag & st_bit) != 0 {
+            flags |= ms_bit;
+        }
     }
     flags
+}
+
+pub(crate) fn validate_block_device_jail_mount_flags(
+    vfs_flags: libc::c_ulong,
+    block_dev: &Path,
+    chroot_base_dir: &Path,
+) -> ApiResult<()> {
+    if (vfs_flags & libc::MS_NODEV) != 0 {
+        return Err(ApiError::invalid_argument(format!(
+            "cannot stage block device {} into Firecracker jail: --firecracker-chroot-base ({}) is on a 'nodev' mount (MS_NODEV), so jailed block devices (/dev/ublkb*, /dev/loop*) cannot be opened inside the jail; point --firecracker-chroot-base to a filesystem without 'nodev' (such as /var/tmp/stratabox-jailer)",
+            block_dev.display(),
+            chroot_base_dir.display()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stratabox_proto::error::ErrorCode;
+
+    #[test]
+    fn block_device_jail_mount_flags_rejects_ms_nodev_and_allows_dev_capable_mounts() {
+        let dev = Path::new("/dev/ublkb0");
+        let chroot = Path::new("/tmp/stratabox-jailer");
+
+        assert!(validate_block_device_jail_mount_flags(0, dev, chroot).is_ok());
+        assert!(validate_block_device_jail_mount_flags(
+            libc::MS_NOSUID | libc::MS_NOEXEC | libc::MS_RELATIME,
+            dev,
+            chroot,
+        )
+        .is_ok());
+
+        let err = validate_block_device_jail_mount_flags(
+            libc::MS_NOSUID | libc::MS_NODEV | libc::MS_RELATIME,
+            dev,
+            chroot,
+        )
+        .expect_err("MS_NODEV mount must be rejected for jailed block devices");
+        assert_eq!(err.code, ErrorCode::InvalidArgument);
+        assert!(err.message.contains("--firecracker-chroot-base"));
+        assert!(err.message.contains("nodev"));
+        assert!(err.message.contains("/dev/ublkb*"));
+        assert!(err.message.contains("/dev/loop*"));
+
+        if Path::new("/proc").is_dir() {
+            let proc_c = cstr_path(Path::new("/proc")).unwrap();
+            let proc_flags = existing_mount_vfs_flags(&proc_c);
+            assert_ne!(proc_flags & libc::MS_NODEV, 0);
+            assert!(
+                validate_block_device_jail_mount_flags(proc_flags, Path::new("/dev/loop0"), chroot)
+                    .is_err()
+            );
+        }
+    }
 }

@@ -1,17 +1,15 @@
 //! Reusable cross-sandbox snapshot template export (`create_snapshot_template`) and
 //! sparse writable disk snapshotting.
 
-use super::super::{FirecrackerInstance, PauseCaptureMode, SavedTemplateAnchor};
+use super::super::{FirecrackerInstance, PauseCaptureMode, SavedTemplateAnchor, StagedBackingFile};
+use super::disk_sparse::snapshot_disk_to_template_with_hints;
 use super::manifest_to_snapshot_info;
-use crate::common::proc_fs::sibling_temp_path;
 use crate::uffd::{
     clone_file_cow_sparse, measure_sparse_mem_file, validate_snapshot_id, SnapshotTemplateManifest,
     SnapshotTemplateStore, SNAPSHOT_KIND_DIFF, SNAPSHOT_KIND_FULL,
 };
-use std::fs::{self, File, OpenOptions};
-use std::io;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{FileExt, FileTypeExt, PermissionsExt};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use stratabox_proto::error::{ApiError, ApiResult};
 use stratabox_proto::models::{
@@ -121,6 +119,12 @@ impl FirecrackerInstance {
             .collect();
         let rw_disk_src = self.rw_disk_host_path.clone();
         let docker_disk_src = self.docker_disk_host_path.clone();
+        let sidecar_search_dirs = collect_sidecar_search_dirs(
+            &self.host_runtime_dir,
+            docker_disk_src.as_deref(),
+            &pmem_layer_files,
+            &self.ro_drive_backings,
+        );
         let has_tap = self.tap.is_some();
         let guest_mac = self.tap.as_ref().map(|t| t.guest_mac.clone());
         let guest_ip = self.tap.as_ref().map(|t| t.guest_ip.to_string());
@@ -201,7 +205,11 @@ impl FirecrackerInstance {
                 let rw_disk_template = match &rw_disk_src {
                     Some(src_rw) if src_rw.exists() => {
                         let dst_rw = template_dir_c.join("rwdisk.ext4");
-                        snapshot_disk_to_template(src_rw, &dst_rw)?;
+                        snapshot_disk_to_template_with_hints(
+                            src_rw,
+                            &dst_rw,
+                            &sidecar_search_dirs,
+                        )?;
                         Some(dst_rw)
                     }
                     _ => None,
@@ -209,7 +217,11 @@ impl FirecrackerInstance {
                 let docker_disk_template = match &docker_disk_src {
                     Some(src_dk) if src_dk.exists() => {
                         let dst_dk = template_dir_c.join("dockerdisk.ext4");
-                        snapshot_disk_to_template(src_dk, &dst_dk)?;
+                        snapshot_disk_to_template_with_hints(
+                            src_dk,
+                            &dst_dk,
+                            &sidecar_search_dirs,
+                        )?;
                         Some(dst_dk)
                     }
                     _ => None,
@@ -289,99 +301,29 @@ impl FirecrackerInstance {
     }
 }
 
-pub(crate) fn snapshot_disk_to_template(src: &Path, dst: &Path) -> ApiResult<()> {
-    let meta = fs::metadata(src).map_err(|e| {
-        ApiError::internal(format!(
-            "failed statting writable disk {}: {e}",
-            src.display()
-        ))
-    })?;
-
-    if meta.file_type().is_file() {
-        clone_file_cow_sparse(src, dst).map_err(|e| {
-            ApiError::internal(format!(
-                "failed copying writable disk {} -> {}: {e}",
-                src.display(),
-                dst.display()
-            ))
-        })?;
-        let _ = fs::set_permissions(dst, fs::Permissions::from_mode(0o444));
-        return Ok(());
-    }
-
-    if meta.file_type().is_block_device() {
-        snapshot_block_device_sparse(src, dst)?;
-        let _ = fs::set_permissions(dst, fs::Permissions::from_mode(0o444));
-        return Ok(());
-    }
-
-    Err(ApiError::internal(format!(
-        "unsupported writable disk file type at {}",
-        src.display()
-    )))
-}
-
-fn snapshot_block_device_sparse(src_dev: &Path, dst_file_path: &Path) -> ApiResult<()> {
-    if let Some(parent) = dst_file_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| {
-                ApiError::internal(format!("failed creating {}: {e}", parent.display()))
-            })?;
+fn collect_sidecar_search_dirs(
+    host_runtime_dir: &Path,
+    docker_disk_src: Option<&Path>,
+    pmem_layer_files: &[PathBuf],
+    ro_drive_backings: &[StagedBackingFile],
+) -> Vec<PathBuf> {
+    let mut dirs = vec![host_runtime_dir.to_path_buf()];
+    if let Some(dk_parent) = docker_disk_src.and_then(Path::parent) {
+        if !dirs.iter().any(|d| d == dk_parent) {
+            dirs.push(dk_parent.to_path_buf());
         }
     }
-
-    let src = File::open(src_dev).map_err(|e| {
-        ApiError::internal(format!(
-            "failed opening block device {} for snapshot: {e}",
-            src_dev.display()
-        ))
-    })?;
-
-    let end_off = unsafe { libc::lseek(src.as_raw_fd(), 0, libc::SEEK_END) };
-    if end_off <= 0 {
-        return Err(ApiError::internal(format!(
-            "failed querying size of block device {} (lseek={end_off}: {})",
-            src_dev.display(),
-            io::Error::last_os_error()
-        )));
-    }
-    let total_bytes = end_off as u64;
-
-    let tmp_dst = sibling_temp_path(dst_file_path, "blk");
-    let copy_res: io::Result<()> = (|| {
-        let dst = OpenOptions::new()
-            .create_new(true)
-            .read(true)
-            .write(true)
-            .open(&tmp_dst)?;
-        dst.set_len(total_bytes)?;
-
-        let mut buf = vec![0u8; 256 * 1024];
-        let mut off = 0u64;
-        while off < total_bytes {
-            let want = ((total_bytes - off) as usize).min(buf.len());
-            let n = src.read_at(&mut buf[..want], off)?;
-            if n == 0 {
-                break;
+    let all_paths = pmem_layer_files
+        .iter()
+        .chain(ro_drive_backings.iter().map(|b| &b.host_path));
+    for backing in all_paths {
+        for anc in backing.ancestors().skip(1).take(3) {
+            for cand in [anc.join("mounts/sandboxes"), anc.join("sandboxes")] {
+                if cand.is_dir() && !dirs.iter().any(|d| d == &cand) {
+                    dirs.push(cand);
+                }
             }
-            if buf[..n].iter().any(|&b| b != 0) {
-                dst.write_all_at(&buf[..n], off)?;
-            }
-            off += n as u64;
         }
-        drop(dst);
-        fs::rename(&tmp_dst, dst_file_path)?;
-        Ok(())
-    })();
-
-    if let Err(e) = copy_res {
-        let _ = fs::remove_file(&tmp_dst);
-        return Err(ApiError::internal(format!(
-            "failed snapshotting block device {} -> {}: {e}",
-            src_dev.display(),
-            dst_file_path.display()
-        )));
     }
-
-    Ok(())
+    dirs
 }

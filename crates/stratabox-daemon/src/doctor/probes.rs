@@ -1,4 +1,6 @@
-//! Host kernel, cgroup v2, device node, EROFS toolchain, and static agent probes for `stratabox doctor`.
+//! Host kernel, cgroup v2, device node, EROFS/block storage toolchain, and static agent probes for `stratabox doctor`.
+
+pub(crate) mod storage;
 
 use super::CheckStatus;
 use crate::bootstrap::STATIC_AGENT_BUILD_HINT;
@@ -189,8 +191,11 @@ pub(super) fn check_tun_and_nft(tun_path: &Path) -> (CheckStatus, String, Option
     }
 }
 
-/// Check `mkfs.erofs` (`erofs-utils`).
+/// Check `mkfs.erofs` (`erofs-utils`) and host `ublk` / `fuse + /dev/loop` block storage readiness.
 pub(super) fn check_mkfs_erofs() -> (CheckStatus, String, Option<String>) {
+    let release = read_host_kernel_release();
+    let (blk_st, blk_msg, blk_fix) = storage::check_host_block_storage_readiness(&release);
+
     let Some(bin) = find_binary(
         "mkfs.erofs",
         &[
@@ -201,12 +206,25 @@ pub(super) fn check_mkfs_erofs() -> (CheckStatus, String, Option<String>) {
     ) else {
         return (
             CheckStatus::Fail,
-            "`mkfs.erofs` not found in PATH".to_string(),
+            format!("`mkfs.erofs` not found in PATH; {blk_msg}"),
             Some("sudo apt-get install -y erofs-utils".to_string()),
         );
     };
 
-    check_mkfs_erofs_at(&bin)
+    let (erofs_st, erofs_msg, erofs_fix) = check_mkfs_erofs_at(&bin);
+    match erofs_st {
+        CheckStatus::Fail => (
+            CheckStatus::Fail,
+            format!("{erofs_msg}; {blk_msg}"),
+            erofs_fix,
+        ),
+        _ if blk_st != CheckStatus::Pass => (
+            blk_st,
+            format!("{erofs_msg}; {blk_msg}"),
+            blk_fix,
+        ),
+        _ => (CheckStatus::Pass, format!("{erofs_msg}; {blk_msg}"), None),
+    }
 }
 
 /// Probe a specific `mkfs.erofs` binary path (`--version` with `--help` fallback for erofs-utils 1.7.x).

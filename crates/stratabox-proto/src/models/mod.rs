@@ -223,4 +223,38 @@ mod tests {
         assert_eq!(resp_back.snapshot_id, "snap-fork-1");
         assert_eq!(resp_back.duration_ms, 42);
     }
+
+    #[test]
+    fn overlaybd_sandbox_sidecar_serde_and_defaults() {
+        assert_eq!(OVERLAYBD_SIDECAR_FILENAME, "overlaybd_volume.json");
+
+        let sidecar = OverlayBdSandboxSidecar {
+            device_path: "/dev/ublkb0".into(),
+            backend_kind: "ublk".into(),
+            ublk_dev_id: Some(0),
+            virtual_size_bytes: 8 * 1024 * 1024 * 1024,
+            layer_id: Some("ws/swe-bench-py312:v1".into()),
+            dirty_overlay_dir: Some("/var/tmp/sbx/active_rw".into()),
+            has_remote_backing: true,
+            dirty_ranges: vec![(4096, 8192), (1024 * 1024, 4096)],
+        };
+        assert_eq!(sidecar.dirty_bytes_total(), 12_288);
+
+        let raw = serde_json::to_string(&sidecar).unwrap();
+        let back: OverlayBdSandboxSidecar = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back, sidecar);
+
+        let minimal: OverlayBdSandboxSidecar = serde_json::from_str(
+            r#"{"device_path":"/dev/loop2","backend_kind":"loop_fuse","virtual_size_bytes":268435456}"#,
+        )
+        .unwrap();
+        assert_eq!(minimal.device_path, "/dev/loop2");
+        assert_eq!(minimal.backend_kind, "loop_fuse");
+        assert_eq!(minimal.ublk_dev_id, None);
+        assert_eq!(minimal.layer_id, None);
+        assert_eq!(minimal.dirty_overlay_dir, None);
+        assert!(!minimal.has_remote_backing);
+        assert!(minimal.dirty_ranges.is_empty());
+        assert_eq!(minimal.dirty_bytes_total(), 0);
+    }
 }

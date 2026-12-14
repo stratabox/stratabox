@@ -172,3 +172,40 @@ pub struct PackDiffResponse {
     pub size_bytes: u64,
     pub scrubbed_entries: usize,
 }
+
+/// Sidecar filename written inside a VM sandbox's host storage directory (`<sandbox_root>/overlaybd_volume.json`)
+/// recording its attached OverlayBD block device and dirty byte intervals.
+pub const OVERLAYBD_SIDECAR_FILENAME: &str = "overlaybd_volume.json";
+
+/// Host-side metadata sidecar describing an active VM sandbox's OverlayBD CoW volume (`ublk` or `loop_fuse`),
+/// allowing VM snapshot export to copy only dirty byte ranges without reading cold remote chunks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverlayBdSandboxSidecar {
+    pub device_path: String,
+    pub backend_kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ublk_dev_id: Option<u32>,
+    pub virtual_size_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_id: Option<String>,
+    #[serde(
+        default,
+        alias = "dirty_Overlay_dir",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub dirty_overlay_dir: Option<String>,
+    #[serde(default)]
+    pub has_remote_backing: bool,
+    /// Sorted `[byte_offset, byte_len)` intervals modified above the read-only remote layer stack.
+    #[serde(default)]
+    pub dirty_ranges: Vec<(u64, u64)>,
+}
+
+impl OverlayBdSandboxSidecar {
+    /// Total dirty span length in bytes across all recorded `[byte_offset, byte_len)` intervals.
+    pub fn dirty_bytes_total(&self) -> u64 {
+        self.dirty_ranges
+            .iter()
+            .fold(0u64, |acc, &(_, len)| acc.saturating_add(len))
+    }
+}

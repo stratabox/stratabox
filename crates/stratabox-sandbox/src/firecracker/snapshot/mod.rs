@@ -3,11 +3,18 @@
 //! and cross-sandbox CoW cloning (`clone_firecracker_from_snapshot`).
 
 mod clone;
+mod disk_sparse;
 mod restore;
 mod template;
 
-pub(crate) use template::snapshot_disk_to_template;
 pub use clone::{clone_firecracker_from_remote_chunks, clone_firecracker_from_snapshot};
+#[allow(unused_imports)]
+pub use disk_sparse::{
+    discover_overlaybd_sidecar, register_overlaybd_sidecar_path, snapshot_block_device_sparse,
+    snapshot_block_device_sparse_with_hints, snapshot_block_device_with_dirty_ranges,
+    unregister_overlaybd_sidecar_path,
+};
+pub(crate) use disk_sparse::snapshot_disk_to_template;
 
 use super::api::fc_expect_2xx;
 use super::{
