@@ -10,6 +10,7 @@ pub mod fs_util;
 pub mod fuse_dev;
 pub mod oci;
 pub mod orphan_gc;
+pub mod overlaybd;
 pub mod provider;
 pub mod quota;
 pub mod scrub;
