@@ -8,7 +8,9 @@ use crate::rpc::{
     read_rpc_response, write_rpc_request, AetherRpcRequest, AetherRpcResponse, FileOpRequest,
     FileOpResponse,
 };
-use crate::traits::{RootfsSpec, SandboxRuntime, SandboxSpawnSpec, StorageProvider};
+use crate::traits::{
+    BlockIoTelemetry, RootfsSpec, SandboxRuntime, SandboxSpawnSpec, StorageProvider, UffdTelemetry,
+};
 use std::collections::BTreeMap;
 
 #[tokio::test]
@@ -292,4 +294,50 @@ async fn mock_runtime_snapshot_create_list_get_clone_delete() {
             .unwrap_err();
         assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
     }
+}
+
+#[test]
+fn mock_runtime_and_storage_telemetry_overrides() {
+    let runtime = MockSandboxRuntime::default();
+    let storage = MockStorageProvider::default();
+
+    assert_eq!(runtime.uffd_telemetry(), UffdTelemetry::default());
+    assert_eq!(storage.block_io_telemetry(), BlockIoTelemetry::default());
+
+    let custom_uffd = UffdTelemetry {
+        active_sessions: 3,
+        faults_served_total: 120,
+        bytes_copied_total: 491_520,
+        zero_pages_served_total: 18,
+        diff_layer_hits_total: 42,
+        base_layer_hits_total: 60,
+        concurrent_eexist_total: 2,
+        remove_events_total: 1,
+        eagain_retries_total: 4,
+        errors_total: 0,
+    };
+    runtime.set_uffd_telemetry(custom_uffd);
+    assert_eq!(runtime.uffd_telemetry(), custom_uffd);
+
+    let read_hist = crate::metrics::LatencyHistogram::default_block_io();
+    read_hist.observe(0.0005);
+    let write_hist = crate::metrics::LatencyHistogram::default_block_io();
+    write_hist.observe(0.004);
+    let custom_block = BlockIoTelemetry {
+        active_ublk_devices: 2,
+        active_loop_fuse_devices: 1,
+        active_overlaybd_volumes: 3,
+        overlaybd_dirty_bytes: 65_536,
+        read_ops_total: 10,
+        write_ops_total: 5,
+        flush_ops_total: 2,
+        discard_ops_total: 1,
+        read_bytes_total: 40_960,
+        write_bytes_total: 20_480,
+        io_errors_total: 1,
+        read_duration: read_hist.snapshot(),
+        write_duration: write_hist.snapshot(),
+    };
+    storage.set_block_io_telemetry(custom_block.clone());
+    assert_eq!(storage.block_io_telemetry(), custom_block);
 }

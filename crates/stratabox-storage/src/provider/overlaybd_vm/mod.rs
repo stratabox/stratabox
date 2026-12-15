@@ -9,6 +9,7 @@ pub(crate) use provision::SandboxOverlayBdTarget;
 use super::{
     LayerBacking, LayerRecord, LinuxStorageProvider, OverlayBdCatalogRecord, ProviderInner,
 };
+use crate::block_metrics::BlockIoMetrics;
 use crate::cow_block::format_ext4_image;
 use crate::fs_util::{remove_any_entry, with_keyed_lock};
 use crate::overlaybd::lsm_tree::{
@@ -24,6 +25,7 @@ use stratabox_proto::crypto::sha256_hex;
 use stratabox_proto::error::{ApiError, ApiResult};
 use stratabox_proto::id::SandboxId;
 use stratabox_proto::models::{LayerKind, OverlayBdSandboxSidecar};
+use stratabox_proto::traits::BlockIoTelemetry;
 use uuid::Uuid;
 
 impl ProviderInner {
@@ -51,6 +53,33 @@ impl ProviderInner {
 }
 
 impl LinuxStorageProvider {
+    /// Access the lock-free [`BlockIoMetrics`] collector tracking `ManagedBlockDevice` operations
+    /// and active `ublk` / `loop_fuse` device gauges.
+    pub fn block_io_metrics(&self) -> &Arc<BlockIoMetrics> {
+        &self.inner.block_io_metrics
+    }
+
+    /// Snapshot live `ublk` / `loop_fuse` device gauges, active `OverlayBdVolume` count and dirty
+    /// byte volume, cumulative block I/O counters, and read/write duration histograms.
+    pub fn block_io_telemetry(&self) -> BlockIoTelemetry {
+        let mut active_overlaybd_volumes = 0u64;
+        let mut overlaybd_dirty_bytes = 0u64;
+        for entry in self.inner.active_sandbox_mounts.iter() {
+            if let Some(vol) = &entry.value().overlaybd_vol {
+                active_overlaybd_volumes = active_overlaybd_volumes.saturating_add(1);
+                // `OverlayBdVolume::dirty_byte_ranges` yields merged `(byte_offset, byte_len)` spans.
+                let vol_dirty = vol
+                    .dirty_byte_ranges()
+                    .into_iter()
+                    .fold(0u64, |acc, (_, len)| acc.saturating_add(len));
+                overlaybd_dirty_bytes = overlaybd_dirty_bytes.saturating_add(vol_dirty);
+            }
+        }
+        self.inner
+            .block_io_metrics
+            .snapshot(active_overlaybd_volumes, overlaybd_dirty_bytes)
+    }
+
     /// Look up a registered OverlayBD (`ZFile` + `LsmBlockIndex`) layer manifest by `layer_id`.
     pub fn get_overlaybd_layer(&self, layer_id: &str) -> Option<OverlayBdLayerMeta> {
         self.inner

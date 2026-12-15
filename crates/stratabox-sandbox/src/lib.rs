@@ -97,7 +97,7 @@ pub use seccomp::{
 };
 pub use stratabox_proto::traits::{
     AetherEndpoint, BoxedAetherStream, MountedRootfs, PauseMetrics, ResumeMetrics, SandboxRuntime,
-    SandboxSpawnSpec, SpawnedSandbox,
+    SandboxSpawnSpec, SpawnedSandbox, UffdTelemetry,
 };
 pub use uffd::{
     clone_disk_cow, clone_file_cow_sparse, export_disk_to_chunk_manifest,
@@ -106,7 +106,7 @@ pub use uffd::{
     GuestRegionUffdMapping, MergeStats, RemoteChunkedBacking, RemoteSnapshotBackend,
     S3SnapshotClient, SnapshotTemplateManifest, SnapshotTemplateStore, SparseExtent,
     SparseExtentMap, SparseMemStats, UffdBacking, UffdCapability, UffdMetrics, UffdMetricsSnapshot,
-    UffdServer, UffdServerConfig, SNAPSHOT_KIND_DIFF, SNAPSHOT_KIND_FULL,
+    UffdServer, UffdServerConfig, UffdTelemetryAggregator, SNAPSHOT_KIND_DIFF, SNAPSHOT_KIND_FULL,
 };
 pub use vm::{
     build_qemu_cli_args_for_arch, build_qemu_machine_arg, build_vm_initramfs,

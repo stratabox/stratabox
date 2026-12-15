@@ -322,3 +322,90 @@ fn register_multidev_erofs_image_tracks_companion_blob_backing() {
 
     drop(provider);
 }
+
+#[test]
+fn provider_block_io_telemetry_aggregates_overlaybd_dirty_spans_and_monotonic_counters() {
+    use crate::block_metrics::{BlockDeviceBackend, MeteredBlockTarget};
+    use crate::overlaybd::{ActiveRwLayer, BlockTargetOps, OverlayBdVolume, OVERLAYBD_BLOCK_SIZE};
+
+    let work = Ext4TempDir::new("stratabox-prov-blk-tel");
+    let provider = LinuxStorageProvider::new(work.path().join("storage")).unwrap();
+
+    let rw = ActiveRwLayer::open_or_create(
+        work.path().join("obd_rw"),
+        16 * 1024 * 1024,
+        None,
+        Arc::clone(provider.metrics()),
+    )
+    .unwrap();
+    let vol = Arc::new(OverlayBdVolume::standalone_writable(rw).unwrap());
+    let metered = MeteredBlockTarget::new(
+        Arc::clone(&vol) as Arc<dyn BlockTargetOps>,
+        Arc::clone(provider.block_io_metrics()),
+    );
+    let dev_guard = provider
+        .block_io_metrics()
+        .register_device(BlockDeviceBackend::Ublk);
+
+    let sbx_id =
+        SandboxId::generate("edge-01", stratabox_proto::models::BackendKind::MicroVm).unwrap();
+    provider.inner.active_sandbox_mounts.insert(
+        sbx_id.clone(),
+        ActiveSandboxMount {
+            sandbox_root: work.path().join("fake-vm"),
+            merged_dir: work.path().join("fake-vm/merged"),
+            lower_dirs: Vec::new(),
+            scratch_tmpfs_dir: None,
+            scratch_quota: None,
+            managed_block_dev: None,
+            overlaybd_vol: Some(Arc::clone(&vol)),
+            overlaybd_target: None,
+            cow_block_dev: None,
+            recovered_loop_dev: None,
+            layer_pins: Vec::new(),
+        },
+    );
+
+    // Write at a high non-zero offset (8 MiB), read back, flush, discard, and trigger out-of-bounds error.
+    let high_off = 8 * 1024 * 1024;
+    assert_eq!(metered.write_at(high_off, &[0x6B; 8192]).unwrap(), 8192);
+    let mut rbuf = [0u8; 8192];
+    assert_eq!(metered.read_at(high_off, &mut rbuf).unwrap(), 8192);
+    assert!(rbuf.iter().all(|&b| b == 0x6B));
+    metered.flush().unwrap();
+    metered
+        .discard(12 * 1024 * 1024, OVERLAYBD_BLOCK_SIZE)
+        .unwrap();
+    assert_eq!(
+        metered.write_at(16 * 1024 * 1024, &[1; 4096]),
+        Err(libc::ENOSPC)
+    );
+
+    let live = StorageProvider::block_io_telemetry(&provider);
+    assert_eq!(live.active_ublk_devices, 1);
+    assert_eq!(live.active_loop_fuse_devices, 0);
+    assert_eq!(live.active_overlaybd_volumes, 1);
+    assert_eq!(live.overlaybd_dirty_bytes, 8192 + OVERLAYBD_BLOCK_SIZE);
+    assert_eq!(live.write_ops_total, 1);
+    assert_eq!(live.write_bytes_total, 8192);
+    assert_eq!(live.read_ops_total, 1);
+    assert_eq!(live.read_bytes_total, 8192);
+    assert_eq!(live.flush_ops_total, 1);
+    assert_eq!(live.discard_ops_total, 1);
+    assert_eq!(live.io_errors_total, 1);
+    assert_eq!(live.read_duration.count, 1);
+    assert_eq!(live.write_duration.count, 1);
+
+    provider.inner.active_sandbox_mounts.remove(&sbx_id);
+    dev_guard.release();
+
+    let after = StorageProvider::block_io_telemetry(&provider);
+    assert_eq!(after.active_ublk_devices, 0);
+    assert_eq!(after.active_overlaybd_volumes, 0);
+    assert_eq!(after.overlaybd_dirty_bytes, 0);
+    assert_eq!(after.write_ops_total, 1);
+    assert_eq!(after.read_ops_total, 1);
+    assert_eq!(after.io_errors_total, 1);
+
+    drop(provider);
+}

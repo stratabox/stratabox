@@ -3,6 +3,8 @@
 mod reattach;
 mod snapshots;
 mod trait_impl;
+#[cfg(test)]
+mod uffd_telemetry_tests;
 
 use self::reattach::{ReattachedContainer, ReattachedVm};
 
@@ -18,7 +20,7 @@ use crate::fncall::{
 };
 use crate::jailer::FirecrackerJailerConfig;
 use crate::network::{SandboxTapLink, SandboxVethLink, ServiceEndpointRegistry};
-use crate::uffd::{RemoteSnapshotBackend, UffdMetricsSnapshot};
+use crate::uffd::{RemoteSnapshotBackend, UffdMetricsSnapshot, UffdTelemetryAggregator};
 use crate::vm::{parse_vm_image_allowlist_dirs_from_env, VmInstance};
 use crate::SandboxRuntimeConfig;
 use dashmap::DashMap;
@@ -31,7 +33,9 @@ use std::sync::Arc;
 use stratabox_proto::error::{ApiError, ApiResult};
 use stratabox_proto::id::SandboxId;
 use stratabox_proto::models::SnapshotRestoreMode;
-use stratabox_proto::traits::{MountedRootfs, ResumeMetrics, SandboxRuntime, SandboxSpawnSpec};
+use stratabox_proto::traits::{
+    MountedRootfs, ResumeMetrics, SandboxRuntime, SandboxSpawnSpec, UffdTelemetry,
+};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
@@ -92,6 +96,7 @@ pub struct LinuxSandboxRuntime {
     pub(super) materializing_snapshots: Arc<DashMap<String, Arc<Notify>>>,
     pub(super) vm_image_allowlist_override: RwLock<Option<Vec<PathBuf>>>,
     pub(super) preserve_sandboxes_on_drop: AtomicBool,
+    pub(super) uffd_telemetry: Arc<UffdTelemetryAggregator>,
     pub(super) sandboxes: DashMap<SandboxId, ManagedSandbox>,
 }
 
@@ -170,6 +175,7 @@ impl LinuxSandboxRuntime {
             materializing_snapshots: Arc::new(DashMap::new()),
             vm_image_allowlist_override: RwLock::new(None),
             preserve_sandboxes_on_drop: AtomicBool::new(false),
+            uffd_telemetry: Arc::new(UffdTelemetryAggregator::new()),
             sandboxes: DashMap::new(),
         })
     }
@@ -259,6 +265,16 @@ impl LinuxSandboxRuntime {
 
     pub fn snapshot_store_dir(&self) -> &Path {
         &self.snapshot_store_dir
+    }
+
+    /// Sample node-wide UFFD active session gauge and monotonic cumulative demand-paging counters.
+    pub fn uffd_telemetry(&self) -> UffdTelemetry {
+        self.uffd_telemetry.snapshot()
+    }
+
+    /// Shared node-wide [`UffdTelemetryAggregator`] collecting live and retired [`crate::uffd::UffdServer`] sessions.
+    pub fn uffd_telemetry_aggregator(&self) -> &Arc<UffdTelemetryAggregator> {
+        &self.uffd_telemetry
     }
 
     pub async fn firecracker_pid(&self, sandbox_id: &SandboxId) -> Option<u32> {

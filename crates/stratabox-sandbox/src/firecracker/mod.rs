@@ -10,7 +10,10 @@ pub use api::{
     connect_firecracker_aether, connect_firecracker_vsock_uds,
     connect_firecracker_vsock_uds_with_timeout, DEFAULT_FC_VSOCK_CONNECT_TIMEOUT,
 };
-pub(crate) use snapshot::snapshot_disk_to_template;
+pub(crate) use snapshot::{
+    clone_firecracker_from_remote_chunks_with_telemetry,
+    clone_firecracker_from_snapshot_with_telemetry, snapshot_disk_to_template,
+};
 pub use snapshot::{
     clone_firecracker_from_remote_chunks, clone_firecracker_from_snapshot,
     manifest_to_snapshot_info,
@@ -21,13 +24,14 @@ use crate::cgroup::CgroupLeaf;
 use crate::common::owner_lock::DirOwnerLock;
 use crate::jailer::{FirecrackerJailerConfig, JailedSandboxRoot};
 use crate::network::{render_nftables_ruleset, SandboxTapLink, ServiceEndpointRegistry};
-use crate::uffd::{DiffSnapshotChain, UffdMetricsSnapshot, UffdServer};
+use crate::uffd::{DiffSnapshotChain, UffdMetricsSnapshot, UffdServer, UffdTelemetryAggregator};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use stratabox_proto::error::ApiResult;
 use stratabox_proto::id::SandboxId;
@@ -228,12 +232,17 @@ pub struct FirecrackerInstance {
     pub(crate) snapshot: tokio::sync::Mutex<Option<ActiveSnapshot>>,
     pub(crate) template_anchor: tokio::sync::Mutex<Option<SavedTemplateAnchor>>,
     pub(crate) running: tokio::sync::Mutex<Option<RunningFc>>,
+    pub(crate) uffd_telemetry: RwLock<Option<Arc<UffdTelemetryAggregator>>>,
     /// Exclusive `flock(2)` lease on `<sock_dir>/.owner.lock` in non-jailer mode.
     /// Kept last so `Drop::drop` removes `sock_dir` before releasing the lock.
     pub(crate) _sock_dir_lock: Option<DirOwnerLock>,
 }
 
 impl FirecrackerInstance {
+    pub(crate) fn set_uffd_telemetry(&self, aggregator: Arc<UffdTelemetryAggregator>) {
+        *self.uffd_telemetry.write() = Some(aggregator);
+    }
+
     /// Current host path to the active generation's Firecracker `vsock.sock` multiplexer.
     pub fn current_vsock_uds_path(&self) -> PathBuf {
         self.vsock_uds_path.read().clone()

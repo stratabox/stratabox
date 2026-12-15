@@ -16,6 +16,7 @@ pub use device::{
 pub use queue::execute_ublk_io_op;
 
 use abi::UBLK_LOGICAL_BLOCK_SIZE;
+use crate::block_metrics::{BlockDeviceBackend, BlockIoMetrics, MeteredBlockTarget};
 use crate::fuse_dev::FuseServer;
 use std::fs;
 use std::path::Path;
@@ -51,6 +52,26 @@ impl ManagedBlockDevice {
         target: Arc<dyn UblkBlockTarget>,
         fallback_fuse: Option<Arc<FuseServer>>,
     ) -> ApiResult<Self> {
+        Self::attach_opt_metrics(mode, target, fallback_fuse, None)
+    }
+
+    /// Attach `target` as a kernel block device while recording block I/O operations, durations,
+    /// errors, and active `ublk` / `loop_fuse` device gauges into `metrics`.
+    pub fn attach_with_metrics(
+        mode: BlockBackendMode,
+        target: Arc<dyn UblkBlockTarget>,
+        fallback_fuse: Option<Arc<FuseServer>>,
+        metrics: Arc<BlockIoMetrics>,
+    ) -> ApiResult<Self> {
+        Self::attach_opt_metrics(mode, target, fallback_fuse, Some(metrics))
+    }
+
+    fn attach_opt_metrics(
+        mode: BlockBackendMode,
+        target: Arc<dyn UblkBlockTarget>,
+        fallback_fuse: Option<Arc<FuseServer>>,
+        metrics: Option<Arc<BlockIoMetrics>>,
+    ) -> ApiResult<Self> {
         let size = target.size_bytes();
         if size == 0 || !size.is_multiple_of(UBLK_LOGICAL_BLOCK_SIZE) {
             return Err(ApiError::invalid_argument(format!(
@@ -58,15 +79,23 @@ impl ManagedBlockDevice {
             )));
         }
 
-        let dev = match mode {
-            BlockBackendMode::UblkOnly => UblkDevice::attach(target).map(Self::Ublk)?,
+        let effective_target: Arc<dyn UblkBlockTarget> = match &metrics {
+            Some(m) => Arc::new(MeteredBlockTarget::new(target, Arc::clone(m))),
+            None => target,
+        };
+
+        let mut dev = match mode {
+            BlockBackendMode::UblkOnly => UblkDevice::attach(effective_target).map(Self::Ublk)?,
             BlockBackendMode::LoopFuseOnly => {
-                LoopFuseBlockDevice::attach(target, fallback_fuse).map(Self::LoopFuse)?
+                LoopFuseBlockDevice::attach(effective_target, fallback_fuse).map(Self::LoopFuse)?
             }
             BlockBackendMode::Auto => {
                 if probe_ublk_available() {
-                    match UblkDevice::attach(Arc::clone(&target)) {
-                        Ok(dev) => {
+                    match UblkDevice::attach(Arc::clone(&effective_target)) {
+                        Ok(mut dev) => {
+                            if let Some(m) = &metrics {
+                                dev.set_gauge_guard(m.register_device(BlockDeviceBackend::Ublk));
+                            }
                             let managed = Self::Ublk(dev);
                             disable_block_device_readahead(managed.device_path());
                             return Ok(managed);
@@ -79,18 +108,51 @@ impl ManagedBlockDevice {
                         }
                     }
                 }
-                LoopFuseBlockDevice::attach(target, fallback_fuse).map(Self::LoopFuse)?
+                LoopFuseBlockDevice::attach(effective_target, fallback_fuse).map(Self::LoopFuse)?
             }
         };
+        if let Some(m) = &metrics {
+            match &mut dev {
+                Self::Ublk(d) => d.set_gauge_guard(m.register_device(BlockDeviceBackend::Ublk)),
+                Self::LoopFuse(d) => {
+                    d.set_gauge_guard(m.register_device(BlockDeviceBackend::LoopFuse))
+                }
+            }
+        }
         disable_block_device_readahead(dev.device_path());
         Ok(dev)
     }
 
     /// Reattach a quiesced `/dev/ublkb{dev_id}` after a daemon hot-upgrade.
     pub fn recover_ublk(dev_id: u32, target: Arc<dyn UblkBlockTarget>) -> ApiResult<Self> {
-        let dev = UblkDevice::recover_existing(dev_id, target).map(Self::Ublk)?;
-        disable_block_device_readahead(dev.device_path());
-        Ok(dev)
+        Self::recover_ublk_opt_metrics(dev_id, target, None)
+    }
+
+    /// Reattach a quiesced `/dev/ublkb{dev_id}` after a daemon hot-upgrade while wiring `metrics`.
+    pub fn recover_ublk_with_metrics(
+        dev_id: u32,
+        target: Arc<dyn UblkBlockTarget>,
+        metrics: Arc<BlockIoMetrics>,
+    ) -> ApiResult<Self> {
+        Self::recover_ublk_opt_metrics(dev_id, target, Some(metrics))
+    }
+
+    fn recover_ublk_opt_metrics(
+        dev_id: u32,
+        target: Arc<dyn UblkBlockTarget>,
+        metrics: Option<Arc<BlockIoMetrics>>,
+    ) -> ApiResult<Self> {
+        let effective_target: Arc<dyn UblkBlockTarget> = match &metrics {
+            Some(m) => Arc::new(MeteredBlockTarget::new(target, Arc::clone(m))),
+            None => target,
+        };
+        let mut dev = UblkDevice::recover_existing(dev_id, effective_target)?;
+        if let Some(m) = &metrics {
+            dev.set_gauge_guard(m.register_device(BlockDeviceBackend::Ublk));
+        }
+        let managed = Self::Ublk(dev);
+        disable_block_device_readahead(managed.device_path());
+        Ok(managed)
     }
 
     /// Kernel block device node path (`/dev/ublkbN` or `/dev/loopN`).

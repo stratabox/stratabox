@@ -1,6 +1,7 @@
 //! Zero-dependency Prometheus Exposition Format 0.0.4 text renderer and thread-safe histogram
 //! shared across `stratabox-control` and `stratabox-edge`.
 
+use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -11,6 +12,11 @@ pub const PROMETHEUS_CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=ut
 /// Default HTTP request duration histogram bucket upper bounds (in seconds).
 pub const DEFAULT_HTTP_LATENCY_BUCKETS: &[f64] = &[
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 15.0, 60.0, 130.0,
+];
+
+/// Default block I/O (`ublk`, `loop_fuse`, OverlayBD) operation duration bucket upper bounds (in seconds).
+pub const DEFAULT_BLOCK_IO_LATENCY_BUCKETS: &[f64] = &[
+    0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 5.0,
 ];
 
 /// Escape a Prometheus label value per Exposition Format 0.0.4 (`\`, `"`, `\n`).
@@ -201,7 +207,7 @@ impl PrometheusBuilder {
 }
 
 /// Point-in-time snapshot of a [`LatencyHistogram`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LatencyHistogramSnapshot {
     /// Cumulative `(upper_bound_le, count)` pairs for all finite bucket boundaries.
     pub buckets: Vec<(f64, u64)>,
@@ -209,6 +215,18 @@ pub struct LatencyHistogramSnapshot {
     pub count: u64,
     /// Sum of all observed values (in seconds).
     pub sum: f64,
+}
+
+impl LatencyHistogramSnapshot {
+    /// Empty snapshot pre-populated with [`DEFAULT_HTTP_LATENCY_BUCKETS`].
+    pub fn default_http() -> Self {
+        LatencyHistogram::default_http().snapshot()
+    }
+
+    /// Empty snapshot pre-populated with [`DEFAULT_BLOCK_IO_LATENCY_BUCKETS`].
+    pub fn default_block_io() -> Self {
+        LatencyHistogram::default_block_io().snapshot()
+    }
 }
 
 /// Lock-free thread-safe latency histogram suitable for concurrent Control Plane & Edge metrics.
@@ -244,6 +262,11 @@ impl LatencyHistogram {
     /// Construct a histogram using [`DEFAULT_HTTP_LATENCY_BUCKETS`].
     pub fn default_http() -> Self {
         Self::new(DEFAULT_HTTP_LATENCY_BUCKETS)
+    }
+
+    /// Construct a histogram using [`DEFAULT_BLOCK_IO_LATENCY_BUCKETS`].
+    pub fn default_block_io() -> Self {
+        Self::new(DEFAULT_BLOCK_IO_LATENCY_BUCKETS)
     }
 
     /// Record a latency observation in seconds (negative or non-finite values are clamped to `0.0`).
@@ -382,5 +405,24 @@ mod tests {
         assert!(text.contains("bare_hist_bucket{le=\"+Inf\"} 3000\n"));
         assert!(text.contains("bare_hist_count 3000\n"));
         assert!(text.contains("bare_hist_sum 1625\n"));
+    }
+
+    #[test]
+    fn default_block_io_histogram_and_snapshot_serde_roundtrip() {
+        assert_eq!(DEFAULT_BLOCK_IO_LATENCY_BUCKETS.len(), 12);
+        let hist = LatencyHistogram::default_block_io();
+        assert_eq!(hist.bounds(), DEFAULT_BLOCK_IO_LATENCY_BUCKETS);
+
+        let empty = LatencyHistogramSnapshot::default_block_io();
+        assert_eq!(empty.buckets.len(), 12);
+        assert_eq!(empty.count, 0);
+        assert_eq!(empty.sum, 0.0);
+
+        hist.observe(0.0004);
+        hist.observe(0.02);
+        let snap = hist.snapshot();
+        let encoded = serde_json::to_string(&snap).unwrap();
+        let decoded: LatencyHistogramSnapshot = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, snap);
     }
 }

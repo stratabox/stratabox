@@ -92,9 +92,11 @@ pub fn execute_ublk_io_op(
 
         UBLK_IO_OP_DISCARD | UBLK_IO_OP_WRITE_ZEROES => {
             if !target.is_writable() {
+                target.record_driver_error();
                 return -libc::EROFS;
             }
             let Some(offset) = iod.start_sector.checked_mul(UBLK_SECTOR_SIZE) else {
+                target.record_driver_error();
                 return -libc::EINVAL;
             };
             let byte_len = u64::from(iod.nr_sectors) * UBLK_SECTOR_SIZE;
@@ -102,6 +104,7 @@ pub fn execute_ublk_io_op(
                 return 0;
             }
             if offset.saturating_add(byte_len) > target.size_bytes() {
+                target.record_driver_error();
                 return -libc::ENOSPC;
             }
             match target.discard(offset, byte_len) {
@@ -112,16 +115,19 @@ pub fn execute_ublk_io_op(
 
         UBLK_IO_OP_READ => {
             let Some(offset) = iod.start_sector.checked_mul(UBLK_SECTOR_SIZE) else {
+                target.record_driver_error();
                 return -libc::EINVAL;
             };
             let Some(byte_len) = (iod.nr_sectors as usize).checked_mul(UBLK_SECTOR_SIZE as usize)
             else {
+                target.record_driver_error();
                 return -libc::EINVAL;
             };
             if byte_len == 0 {
                 return 0;
             }
             let Ok(buf) = bounce.slot_slice_mut(slot, byte_len) else {
+                target.record_driver_error();
                 return -libc::EINVAL;
             };
             match target.read_at(offset, buf) {
@@ -137,29 +143,37 @@ pub fn execute_ublk_io_op(
 
         UBLK_IO_OP_WRITE => {
             if !target.is_writable() {
+                target.record_driver_error();
                 return -libc::EROFS;
             }
             let Some(offset) = iod.start_sector.checked_mul(UBLK_SECTOR_SIZE) else {
+                target.record_driver_error();
                 return -libc::EINVAL;
             };
             let Some(byte_len) = (iod.nr_sectors as usize).checked_mul(UBLK_SECTOR_SIZE as usize)
             else {
+                target.record_driver_error();
                 return -libc::EINVAL;
             };
             if byte_len == 0 {
                 return 0;
             }
             if offset.saturating_add(byte_len as u64) > target.size_bytes() {
+                target.record_driver_error();
                 return -libc::ENOSPC;
             }
             let Ok(data) = bounce.slot_slice(slot, byte_len) else {
+                target.record_driver_error();
                 return -libc::EINVAL;
             };
 
             let mut cursor = 0usize;
             while cursor < byte_len {
                 match target.write_at(offset + (cursor as u64), &data[cursor..]) {
-                    Ok(0) => return -libc::EIO,
+                    Ok(0) => {
+                        target.record_driver_error();
+                        return -libc::EIO;
+                    }
                     Ok(n) => cursor = cursor.saturating_add(n),
                     Err(code) => return -normalize_errno(code),
                 }
@@ -172,7 +186,10 @@ pub fn execute_ublk_io_op(
             byte_len as i32
         }
 
-        _ => -libc::EOPNOTSUPP,
+        _ => {
+            target.record_driver_error();
+            -libc::EOPNOTSUPP
+        }
     }
 }
 

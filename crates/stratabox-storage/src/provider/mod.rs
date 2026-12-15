@@ -32,6 +32,7 @@ pub use config::{
 use crate::backing::{
     ChunkedBackingStore, L2ChunkEvictor, LayerPinGuard, LocalDirBackend, S3BackendConfig,
 };
+use crate::block_metrics::BlockIoMetrics;
 use crate::cow_block::CowBlockDevice;
 use crate::erofs::{
     gc_stale_mounts_and_loops, init_private_mounts_root, init_private_mounts_root_or_defer,
@@ -109,6 +110,7 @@ pub(super) struct ProviderInner {
     /// Lazily-mounted FUSE server inside `mounts_root/fuse_cow` for local template CoW block devices.
     pub(super) provider_fuse: Mutex<Option<Arc<FuseServer>>>,
     pub(super) metrics: Arc<StorageMetrics>,
+    pub(super) block_io_metrics: Arc<BlockIoMetrics>,
     pub(super) pack_seq: AtomicU64,
     pub(super) preserve_sandboxes_on_drop: AtomicBool,
     /// Exclusive `flock(2)` handle on `<ext4_root>/.owner.lock` when `owns_ext4_root == true`.
@@ -427,6 +429,7 @@ impl LinuxStorageProvider {
                 local_block_store,
                 provider_fuse: Mutex::new(None),
                 metrics,
+                block_io_metrics: Arc::new(BlockIoMetrics::new()),
                 pack_seq: AtomicU64::new(0),
                 preserve_sandboxes_on_drop: AtomicBool::new(false),
                 _ext4_root_lock: ext4_root_lock,

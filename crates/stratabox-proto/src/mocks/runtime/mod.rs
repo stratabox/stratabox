@@ -12,11 +12,13 @@ use crate::models::{
 use crate::traits::{
     AetherEndpoint, BoxedAetherStream, MountedRootfs, PauseMetrics, RemoteChunkFetcher,
     ResumeMetrics, SandboxReattachSpec, SandboxRuntime, SandboxSpawnSpec, SpawnedSandbox,
+    UffdTelemetry,
 };
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as B64_STD;
 use base64::Engine as _;
 use dashmap::DashMap;
+use parking_lot::Mutex;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -56,6 +58,7 @@ pub struct MockSandboxRuntime {
     pub(super) exported_blobs: Arc<DashMap<(String, String), Vec<u8>>>,
     next_pid: AtomicU32,
     preserve_sandboxes_on_drop: AtomicBool,
+    uffd_telemetry: Mutex<UffdTelemetry>,
     pub(super) supported: Vec<BackendKind>,
     pub(super) tags: Vec<String>,
 }
@@ -76,6 +79,7 @@ impl MockSandboxRuntime {
             exported_blobs: Arc::new(DashMap::new()),
             next_pid: AtomicU32::new(10_000),
             preserve_sandboxes_on_drop: AtomicBool::new(false),
+            uffd_telemetry: Mutex::new(UffdTelemetry::default()),
             supported,
             tags,
         }
@@ -109,6 +113,11 @@ impl MockSandboxRuntime {
     /// Inspect which `SnapshotRestoreMode` was supplied when `sandbox_id` was cloned from a snapshot.
     pub fn clone_restore_mode(&self, sandbox_id: &SandboxId) -> Option<SnapshotRestoreMode> {
         self.clone_restore_modes.get(sandbox_id).map(|m| *m)
+    }
+
+    /// Override the [`UffdTelemetry`] snapshot returned by [`SandboxRuntime::uffd_telemetry`].
+    pub fn set_uffd_telemetry(&self, telemetry: UffdTelemetry) {
+        *self.uffd_telemetry.lock() = telemetry;
     }
 }
 
@@ -173,6 +182,10 @@ impl SandboxRuntime for MockSandboxRuntime {
 
     async fn invoke_fncall(&self, req: &FnCallInvokeRequest) -> ApiResult<FnCallInvokeResponse> {
         self.invoke_fncall_impl(req).await
+    }
+
+    fn uffd_telemetry(&self) -> UffdTelemetry {
+        *self.uffd_telemetry.lock()
     }
 
     async fn create_snapshot(

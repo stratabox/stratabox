@@ -246,6 +246,7 @@ pub async fn spawn_firecracker_microvm(
             jail_root: prep.jail_root_opt,
             restore_mode: None,
         })),
+        uffd_telemetry: RwLock::new(None),
         _sock_dir_lock: prep.sock_dir_lock,
     };
 

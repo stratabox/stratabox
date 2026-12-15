@@ -1,6 +1,8 @@
 //! Clean async trait boundaries (`StorageProvider` & `SandboxRuntime`) and subsystem specs
 //! decoupling `stratabox-edge`, `stratabox-storage`, and `stratabox-sandbox`.
 
+pub mod telemetry;
+
 use crate::error::{ApiError, ApiResult};
 use crate::id::SandboxId;
 use crate::models::{
@@ -18,6 +20,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 #[cfg(any(test, feature = "test-utils"))]
 pub use crate::mocks::{MockSandboxRuntime, MockStorageProvider};
+pub use telemetry::*;
 
 pub trait AsyncReadWrite: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> AsyncReadWrite for T {}
@@ -57,14 +60,6 @@ pub struct MountedRootfs {
     pub writable_block_dev: Option<PathBuf>,
     /// Optional dedicated raw `ext4` disk for `/var/lib/docker` inside MicroVMs.
     pub docker_block_dev: Option<PathBuf>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StorageStats {
-    pub bytes_fetched_remote: u64,
-    pub chunks_fetched: u64,
-    pub cache_hits: u64,
-    pub bytes_written_local: u64,
 }
 
 /// Composable layer storage, on-demand EROFS/FUSE mounting, and `pack_diff` provider.
@@ -199,9 +194,14 @@ pub trait StorageProvider: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Cumulative I/O counters for storage telemetry.
+    /// Cumulative I/O counters for remote layer storage telemetry.
     fn storage_stats(&self) -> StorageStats {
         StorageStats::default()
+    }
+
+    /// Node-wide block device (`ublk` / `loop_fuse`) and OverlayBD volume I/O telemetry.
+    fn block_io_telemetry(&self) -> BlockIoTelemetry {
+        BlockIoTelemetry::default()
     }
 }
 
@@ -257,56 +257,6 @@ pub struct SandboxReattachSpec {
     pub restore_mode: Option<String>,
     #[serde(default)]
     pub allocated_gpus: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PauseMetrics {
-    /// Actual physical/cgroup memory reduction (`mem_before.saturating_sub(mem_after)`).
-    pub reclaimed_bytes: u64,
-    /// Explicit cgroup v2 `memory.current` (or VMM RSS) delta in bytes.
-    #[serde(default)]
-    pub cgroup_reclaimed_bytes: u64,
-    /// Virtual address bytes scanned/advised via `process_madvise(MADV_PAGEOUT / MADV_COLD)`.
-    #[serde(default)]
-    pub advised_vma_bytes: u64,
-    /// Optional VM snapshot kind (`"full"` or `"diff"`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snapshot_kind: Option<String>,
-    /// Logical snapshot memory size in bytes (for VM snapshots).
-    #[serde(default)]
-    pub snapshot_bytes: u64,
-    /// Actual sparse dirty memory bytes captured in this snapshot (for VM snapshots).
-    #[serde(default)]
-    pub dirty_bytes: u64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ResumeMetrics {
-    pub prefetched_bytes: u64,
-    pub duration_ms: u64,
-    /// Optional VM memory restore mode (`"uffd"` or `"file"`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restore_mode: Option<String>,
-    /// Number of guest page faults lazily served via UFFD by the time resume completed.
-    #[serde(default)]
-    pub uffd_faults_served: u64,
-}
-
-/// Live and cumulative `FnCall` warm worker pool telemetry reported in `EdgeHeartbeatSnapshot`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FnCallPoolTelemetry {
-    /// Total pre-warmed worker slots configured in this node's `FnCall` pool.
-    pub warm_pool_slots: u64,
-    /// Cumulative invocations served via a warm worker fast path (`warm_hit = true`).
-    pub warm_hits: u64,
-    /// Cumulative `FnCall` invocations handled by this runtime.
-    pub total_invocations: u64,
-    /// Cumulative compilation cache hits served by this node's `FnCall` compiler cache pool.
-    #[serde(default)]
-    pub compile_cache_hits: u64,
-    /// Cumulative compilation cache misses recorded by this node's `FnCall` compiler cache pool.
-    #[serde(default)]
-    pub compile_cache_misses: u64,
 }
 
 /// Backend execution runtime (`Container`, `MicroVm`, `FullVm`, and warm `FnCall` pools).
@@ -392,6 +342,11 @@ pub trait SandboxRuntime: Send + Sync {
     /// Inspect live and cumulative `FnCall` warm worker pool telemetry on this host node.
     fn fncall_pool_telemetry(&self) -> FnCallPoolTelemetry {
         FnCallPoolTelemetry::default()
+    }
+
+    /// Inspect node-wide `userfaultfd` demand-paging telemetry across active and retired VMs.
+    fn uffd_telemetry(&self) -> UffdTelemetry {
+        UffdTelemetry::default()
     }
 
     /// Capture a reusable VM snapshot template (`Full` or incremental `Diff`) from a live sandbox.

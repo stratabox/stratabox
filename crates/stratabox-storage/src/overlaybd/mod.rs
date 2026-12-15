@@ -53,4 +53,7 @@ pub trait BlockTargetOps: Send + Sync + 'static {
             Err(libc::EROFS)
         }
     }
+
+    /// Record a transport-level request rejection detected prior to target I/O dispatch.
+    fn record_driver_error(&self) {}
 }

@@ -458,6 +458,9 @@ impl LinuxSandboxRuntime {
         .await
         .map_err(|e| ApiError::internal(format!("reattach_sandbox task failed: {e}")))??;
 
+        if let ManagedSandbox::Firecracker(ref fc) = reattached {
+            fc.set_uffd_telemetry(Arc::clone(&self.uffd_telemetry));
+        }
         self.sandboxes.insert(spec.sandbox_id.clone(), reattached);
         Ok(())
     }

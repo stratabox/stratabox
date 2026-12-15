@@ -17,10 +17,10 @@
 | **结构化日志框架** | Workspace `Cargo.toml` 集成 `tracing` 与 `tracing-subscriber`（含 `env-filter`/`fmt`/`json`）；`ops_cli/` 支持 `--log-format <text\|json>` / `STRATABOX_LOG_FORMAT` 与 `RUST_LOG` 级别控制，Control Plane 与 Edge 均挂载 `tower_http::trace::TraceLayer`。 | `Cargo.toml`<br>`crates/stratabox-daemon/src/ops_cli/`<br>`crates/stratabox-agent/src/main.rs` | **`[Gap - P1]`**：针对 IAM 变更、网络策略热更新等敏感管理动作，可进一步拆分独立安全审计事件流（对接 SIEM）。 |
 | **沙箱宿主机隔离日志** | `Container` 进程 stdout/stderr 重定向至 `<host_runtime_dir>/aether.log`（`pivot_root` 后不可见）；Firecracker 串口输出至 `fc-serial.log`；QEMU 串口输出至 `serial.log`（含 `qemu.log` 错误抓取）。 | `crates/stratabox-sandbox/src/container/`<br>`crates/stratabox-sandbox/src/firecracker/`<br>`crates/stratabox-sandbox/src/vm/` | **`[Gap - P1]`**：需补充宿主机侧日志轮转或大小上限，并在 `mark_failed_locked` 清理目录前自动转存尾行摘要至结构化日志。 |
 | **健康检查接口** | Control Plane（`ApiServer`/`IAM`/`Watcher`/`PlacementEngine`）均暴露 `GET /healthz` $\rightarrow$ `{"status":"ok"}`；Edge 暴露 `GET /healthz` $\rightarrow$ `{"status":"ok","edge_id":"<id>"}`。 | `crates/stratabox-control/src/util.rs`<br>`crates/stratabox-edge/src/router/` | **`[Gap - P1]`**：仅做进程存活（Liveness）响应，**缺少 `/readyz`（Readiness）接口**（区分首次 Watcher 同步未完成、0 健康 Edge、磁盘异常或 Cordon 排空态）。 |
-| **心跳与集群聚合指标** | Edge 暴露 `GET /v1/edge/heartbeat`（返回 `EdgeHeartbeatSnapshot`，配合 `host_probe.rs` 采样真实宿主机 CPU/Mem/Swap/Disk/Inode 水位）；`Watcher` 周期轮询（CLI `--poll-interval-ms` 默认 500ms）并通过 `GET /v1/watcher/fleet`（`stratabox fleet` / `status`）输出 `FleetSnapshot`。 | `crates/stratabox-proto/src/models/`<br>`crates/stratabox-edge/src/host_probe.rs`<br>`crates/stratabox-edge/src/service/`<br>`crates/stratabox-control/src/watcher/`<br>`crates/stratabox-daemon/src/ops_cli/` | **`[Gap - P1]`**：`EdgeHeartbeatSnapshot` 可进一步扩展 `DetailedStorageStats`、聚合 `UffdMetrics` 以及 FnCall 分语言延迟/GPU 租约细分指标。 |
-| **存储与运行时内部计数** | `StorageMetrics` 无锁原子计数（`StorageStats`：`bytes_fetched_remote`, `chunks_fetched`, `cache_hits`, `bytes_written_local`；`DetailedStorageStats` 另含 `metadata_prefetches`, `layers_mounted`, `compactions_run`, `pack_diffs_run`）；`PauseMetrics` / `ResumeMetrics`；Firecracker `UffdMetrics`。 | `crates/stratabox-proto/src/traits.rs`<br>`crates/stratabox-storage/src/stats.rs`<br>`crates/stratabox-sandbox/src/uffd/` | **`[Gap - P1]`**：核心 L2 缓存计数已由 Edge `/metrics` 暴露，`UffdMetrics` 与 `DetailedStorageStats` 细分维度可继续扩展导出。 |
+| **心跳与集群聚合指标** | Edge 暴露 `GET /v1/edge/heartbeat`（返回 `EdgeHeartbeatSnapshot`，配合 `host_probe.rs` 采样真实宿主机 CPU/Mem/Swap/Disk/Inode 水位）；`Watcher` 周期轮询（CLI `--poll-interval-ms` 默认 500ms）并通过 `GET /v1/watcher/fleet`（`stratabox fleet` / `status`）输出 `FleetSnapshot`。 | `crates/stratabox-proto/src/models/`<br>`crates/stratabox-edge/src/host_probe.rs`<br>`crates/stratabox-edge/src/service/`<br>`crates/stratabox-control/src/watcher/`<br>`crates/stratabox-daemon/src/ops_cli/` | **`[Gap - P1]`**：节点级 `UffdTelemetry` 与 `BlockIoTelemetry` 已由 Edge `/metrics` 原生暴露；`EdgeHeartbeatSnapshot` 可进一步按需扩展 `DetailedStorageStats` 与 FnCall 分语言延迟/GPU 租约细分指标。 |
+| **存储与运行时内部计数** | `StorageMetrics` 无锁原子计数（`StorageStats`：`bytes_fetched_remote`, `chunks_fetched`, `cache_hits`, `bytes_written_local`；`DetailedStorageStats` 另含 `metadata_prefetches`, `layers_mounted`, `compactions_run`, `pack_diffs_run`）；`BlockIoTelemetry`（`ublk`/`loop_fuse` 活跃块设备、`OverlayBdVolume` 活跃卷与脏字节、读写/flush/discard 计数、字节量、I/O 错误与读写延迟直方图）；节点级单调聚合 `UffdTelemetry`（跨存活与退役 Firecracker `UffdServer`）；`PauseMetrics` / `ResumeMetrics`。 | `crates/stratabox-proto/src/traits/`<br>`crates/stratabox-storage/src/{stats.rs,block_metrics.rs}`<br>`crates/stratabox-sandbox/src/uffd/` | 核心 L2 缓存计数、`ublk`/OverlayBD `BlockIoTelemetry` 与全量 `UffdTelemetry` 均已由 Edge `/metrics` 原生导出；**`[Gap - P1]`**：`DetailedStorageStats`（`metadata_prefetches`/`compactions_run`/`pack_diffs_run`）与 GPU/编译缓存细分维度可继续扩展导出。 |
 | **HTTP 响应透传头** | Edge/ApiServer 在响应头透传 `x-stratabox-auto-resumed` (`true`/`false`)、`x-stratabox-auto-resume-ms` 与 `x-stratabox-placement-retries`（Placement `503` 重试次数）。 | `crates/stratabox-proto/src/constants.rs`<br>`crates/stratabox-control/src/apiserver/`<br>`crates/stratabox-edge/src/router/` | 可被上游 L7 网关（Envoy/Nginx）直接提取为访问日志字段与网关侧对齐指标。 |
-| **Prometheus `/metrics` 与 OTel Tracing** | Control Plane 与 Edge 均原生暴露 Prometheus 0.0.4 文本端点 `GET /metrics`（基于 `Axum` `MatchedPath` 低基数路由模板）。 | `crates/stratabox-proto/src/metrics.rs`<br>`crates/stratabox-control/src/metrics.rs`<br>`crates/stratabox-edge/src/metrics/` | **`[Gap - P1]`**：跨 `SDK -> Control -> Edge -> Aether -> Chronus` 的 OpenTelemetry W3C `traceparent` 分布式追踪。 |
+| **Prometheus `/metrics` 与 OTel Tracing** | Control Plane 与 Edge 均原生暴露 Prometheus 0.0.4 文本端点 `GET /metrics`（基于 `Axum` `MatchedPath` 低基数路由模板，覆盖五维宿主机水位、L2 缓存、`ublk`/OverlayBD 块存储与 Firecracker UFFD 按需缺页指标）。 | `crates/stratabox-proto/src/metrics.rs`<br>`crates/stratabox-control/src/metrics.rs`<br>`crates/stratabox-edge/src/metrics/` | **`[Gap - P1]`**：跨 `SDK -> Control -> Edge -> Aether -> Chronus` 的 OpenTelemetry W3C `traceparent` 分布式追踪。 |
 | **宿主机一键诊断 CLI** | `stratabox doctor [--json]`（`make doctor`）1 秒内无损检查 9 项宿主机前提条件并返回 `PASS`/`WARN`/`FAIL` 及单行修复命令；`make clean-orphans` 供停机维护窗清理孤儿目录/空 cgroup。 | `crates/stratabox-daemon/src/doctor/`<br>`Makefile` | 可直接接入部署后门禁校验与定期巡检；可扩展 `--prometheus-textfile` 输出模式对接 `node_exporter` textfile collector（`[Gap - P2]`）。 |
 
 ### 1.2 全链路可观测架构拓扑
@@ -40,7 +40,7 @@ flowchart LR
     end
 
     subgraph EdgeNode["Bare-Metal Edge Node (stratabox-daemon edge)"]
-        EDGE["EdgeDaemon + StorageProvider + SandboxRuntime<br/>内置: /healthz, /metrics, JSON Log, 五维真实 Host 水位, state.json 热接管<br/>[Gap-P1]: /readyz, OTel traceparent, 细分 UFFD/GPU 导出"]
+        EDGE["EdgeDaemon + StorageProvider + SandboxRuntime<br/>内置: /healthz, /metrics (含 UFFD & ublk/OverlayBD), JSON Log, 五维真实 Host 水位, state.json 热接管<br/>[Gap-P1]: /readyz, OTel traceparent, GPU/编译缓存细分导出"]
         SBX["In-Sandbox: aether / chronus<br/>host_runtime_dir/{aether,fc-serial,serial}.log"]
         HOST["Host Kernel & Exporters<br/>node_exporter + cgroup v2 + mountinfo<br/>+ global eBPF/nftables + smartctl/NVMe"]
     end
@@ -119,14 +119,21 @@ flowchart LR
 | `stratabox_fncall_duration_seconds` | Histogram | `edge_id`, `phase`, `warm_hit` | `compile_duration_ms` / `run_duration_ms` / 槽位排队等待时长（`acquire_slot` wait）。 | `[Gap - P1 / 建议新增]` |
 | `stratabox_fncall_gpu_exclusive_leases` | Gauge | `edge_id`, `mode` | 独占 MIG / GPU 信号量已租出与剩余槽位（对应 `GpuDeviceAllocator`）。 | `[Gap - P1 / 建议新增]` |
 
-#### (4) Storage On-Demand 256 KiB EROFS / L2 Cache / OverlayFS（`stratabox-storage`）
+#### (4) Storage On-Demand 256 KiB EROFS / L2 Cache / OverlayBD & `ublk` Block I/O（`stratabox-storage`）
 
 | 指标名 | 类型 | Labels | 含义与采集说明 | 实现状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| `stratabox_storage_l2_cache_hits_total` | Counter | `edge_id` | 源自 `StorageMetrics.l2_cache_hits`（`StorageStats.cache_hits`）。 | 内存已埋点，需导出 `[Gap - P0 / 建议新增]` |
-| `stratabox_storage_chunks_fetched_remote_total` | Counter | `edge_id` | 源自 `StorageMetrics.chunks_fetched`（256 KiB 远端缺页拉取块数）。L2 命中率公式：`hits / (hits + chunks_fetched)`。 | 内存已埋点，需导出 `[Gap - P0 / 建议新增]` |
-| `stratabox_storage_bytes_fetched_remote_total` | Counter | `edge_id` | 源自 `StorageMetrics.remote_bytes_read`。 | 内存已埋点，需导出 `[Gap - P0 / 建议新增]` |
-| `stratabox_storage_bytes_written_local_total` | Counter | `edge_id` | 源自 `StorageMetrics.local_bytes_written`。 | 内存已埋点，需导出 `[Gap - P0 / 建议新增]` |
+| `stratabox_storage_l2_cache_hits_total` | Counter | `edge_id` | 源自 `StorageMetrics.l2_cache_hits`（`StorageStats.cache_hits`），256 KiB L2 块缓存累计命中次数。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_storage_chunks_fetched_remote_total` | Counter | `edge_id` | 源自 `StorageMetrics.chunks_fetched`（256 KiB 远端缺页拉取块数）。L2 命中率公式：`hits / (hits + chunks_fetched)`。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_storage_bytes_fetched_remote_total` | Counter | `edge_id` | 源自 `StorageMetrics.remote_bytes_read`，从远端共享存储拉取的累计字节数。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_storage_bytes_written_local_total` | Counter | `edge_id` | 源自 `StorageMetrics.local_bytes_written`，写入本地 Edge 存储的累计字节数。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_storage_block_devices_active` | Gauge | `edge_id`, `backend` | 节点当前活跃挂载的 `ManagedBlockDevice` 数量（`backend="ublk"` 或 `backend="loop_fuse"`），源自 `StorageProvider::block_io_telemetry`（随沙箱销毁或卸载精确归零）。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_storage_overlaybd_volumes_active` | Gauge | `edge_id` | 节点当前活跃挂载的 `OverlayBdVolume` 可写 VM 块卷数量。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_storage_overlaybd_dirty_bytes` | Gauge | `edge_id` | 节点当前所有活跃 `OverlayBdVolume`（`ActiveRwLayer`）累计持有的脏区间总字节数。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_storage_block_ops_total` | Counter | `edge_id`, `op` | 块存储设备单调递增累计 I/O 操作次数（`op="read"\|"write"\|"flush"\|"discard"`）。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_storage_block_bytes_total` | Counter | `edge_id`, `op` | 块存储设备单调递增累计读写字节数（`op="read"\|"write"`）。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_storage_block_errors_total` | Counter | `edge_id` | 块存储设备（`read_at`/`write_at`/`flush`/`discard`）单调递增累计 I/O 错误次数（如配额 `ENOSPC`、越界或底层存储异常）。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_storage_block_io_duration_seconds` | Histogram | `edge_id`, `op` | 块存储读写延迟分布（`op="read"\|"write"`，标准 12 档分桶 `[0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 5.0]`）。 | 已内置（Edge `GET /metrics` 原生导出） |
 | `stratabox_storage_chunk_fault_duration_seconds` | Histogram | `edge_id`, `source` | FUSE 256 KiB chunk 缺页响应延迟（`source`: `l2_hit`/`remote_3fs_fetch`），定位 3FS 抖动与单飞锁排队。 | `[Gap - P1 / 建议新增]` |
 | `stratabox_storage_layers_mounted` | Gauge | `edge_id` | 节点共享只读 EROFS 挂载数（`active_layer_mounts.len()`）与累计挂载 `layers_mounted`。 | 内存部分已埋点，需导出 `[Gap - P1 / 建议新增]` |
 | `stratabox_storage_pack_diff_duration_seconds` | Histogram | `edge_id`, `result` | `pack_diff` 脱敏 + `mkfs.erofs` 耗时与失败率。 | `[Gap - P1 / 建议新增]` |
@@ -137,9 +144,17 @@ flowchart LR
 | :--- | :--- | :--- | :--- | :--- |
 | `stratabox_sandbox_pause_duration_seconds` | Histogram | `edge_id`, `backend`, `trigger` | `pause()` 耗时（`trigger`: `manual`/`idle_auto_pause`）。 | `[Gap - P0 / 建议新增]` |
 | `stratabox_sandbox_resume_duration_seconds` | Histogram | `edge_id`, `backend`, `trigger`, `restore_mode` | `resume()` / 透明 `auto_resume` 耗时（`restore_mode`: `cgroup`/`file`/`uffd`）。 | `[Gap - P0 / 建议新增]`（响应头 `x-stratabox-auto-resume-ms` 已有单次值） |
-| `stratabox_edge_reclaimed_bytes_total` | Counter | `edge_id` | 源自心跳 `reclaimed_bytes_total`（真实 cgroup `memory.current` 差值或 VMM 释放内存）。 | 现状心跳已有；建议 `/metrics` 直出 `[Gap - P0]` |
-| `stratabox_edge_paused_gib_hours_saved` | Counter | `edge_id` | 源自心跳 `paused_gib_hours_saved`，用于成本与内存收益核算。 | 现状心跳已有 |
-| `stratabox_uffd_faults_served_total` / `stratabox_uffd_errors_total` | Counter | `edge_id`, `layer` | 源自 `UffdMetrics`（`faults_served`, `diff_layer_hits`, `base_layer_hits`, `zero_pages_served`, `errors`）。 | 内存已埋点，需聚合导出 `[Gap - P1 / 建议新增]` |
+| `stratabox_edge_reclaimed_bytes_total` | Counter | `edge_id` | 沙箱 `pause()` 累计回收的真实物理内存字节数（cgroup `memory.current` 差值或 VMM 释放内存）。 | 已内置（Edge `GET /metrics` 与心跳同步导出） |
+| `stratabox_edge_paused_gib_hours_saved` | Counter | `edge_id` | 沙箱处于 `PAUSED` 态累计节省的内存 GiB-hours，用于成本与内存收益核算。 | 已内置（Edge `GET /metrics` 与心跳同步导出） |
+| `stratabox_uffd_active_sessions` | Gauge | `edge_id` | 节点当前活跃运行中的 Firecracker `UffdServer` 按需缺页会话数，源自 `SandboxRuntime::uffd_telemetry`（沙箱暂停或停止后归零）。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_uffd_faults_served_total` | Counter | `edge_id` | 节点级单调递增累计处理的 UFFD 缺页中断总次数（聚合存活与已退役 `UffdServer`，沙箱 `pause()`/`stop()` 后保持单调不回退）。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_uffd_bytes_copied_total` | Counter | `edge_id` | 经 `UFFDIO_COPY` 注入 Guest 物理页的单调递增累计拷贝字节数。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_uffd_zero_pages_served_total` | Counter | `edge_id` | 经 `UFFDIO_ZEROPAGE` 映射零页的单调递增累计页数。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_uffd_layer_hits_total` | Counter | `edge_id`, `layer` | UFFD 缺页命中快照层计数（`layer="diff"` 增量层与 `layer="base"` 基础层两条时间序列，单调递增）。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_uffd_concurrent_eexist_total` | Counter | `edge_id` | 并发缺页填充遇内核 `-EEXIST`（同页已被并发线程填充）的单调递增累计次数。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_uffd_remove_events_total` | Counter | `edge_id` | 收到 `UFFD_EVENT_REMOVE`（Guest Balloon 内存页回收解除映射）的单调递增累计事件数。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_uffd_eagain_retries_total` | Counter | `edge_id` | `UFFDIO_COPY` / `UFFDIO_ZEROPAGE` 遇内核瞬态 `-EAGAIN` 重试的单调递增累计次数。 | 已内置（Edge `GET /metrics` 原生导出） |
+| `stratabox_uffd_errors_total` | Counter | `edge_id` | UFFD 缺页服务线程单调递增累计错误次数（非零增长反映远端快照分块读取或 `userfaultfd` `ioctl` 异常）。 | 已内置（Edge `GET /metrics` 原生导出） |
 
 #### (6) 宿主机内核与基础设施指标（`node_exporter` + 轻量自定义采集器）
 
@@ -189,7 +204,7 @@ flowchart LR
 | **透明 Auto-Resume 延迟** | 处于 `PAUSED` 态沙箱接收 `exec`/文件操作时 `x-stratabox-auto-resume-ms` P50 / P99 | Container 300 并发批量 **`p50 = 2.0 ms`** / `p99 = 16.0 ms`；MicroVM 50 并发批量 **`p50 = 218.5 ms`** / `p99 = 353.0 ms`；FullVM 30 并发批量 `p50 = 241.5 ms` | **Container P99 $\le 50\text{ ms}$**<br>**MicroVM / FullVM 批量 P99 $\le 450\text{ ms}$** | 1% 慢恢复 | 响应头已有 / `[Gap - P0]` Histogram |
 | **LS 任务 CPU QoS 尾延迟保护** | 混部 BE 负载 $\le 50\%$ 时，LS 沙箱同口径基准 P99 膨胀率（`SCHED_IDLE + PR_SCHED_CORE`） | `SCHED_IDLE + prctl(PR_SCHED_CORE)` 核级 Cookie 隔离阻断同物理核 SMT 超线程干扰（论文 §8.5） | **P99 膨胀率 $\le 25\%$** | 周度巡检抽测 | `stratabox bench` + 宿主机监控 |
 | **运行中沙箱稳定性** | 正常生命周期内意外进入 `FAILED`（非用户 `DELETE`/TTL 淘汰）的比例 | `40,000` 容器（`exec p99 = 490.5 ms`）、`4,535` MicroVM、`1,600` FullVM（`exec p99 = 167.6 ms`）全量 `exec` 100% 通过且 0 泄漏 | **意外失败率 $< 0.1\%$** | 0.1% 沙箱数 | `[Gap - P0]` `failed_transitions_total` |
-| **Storage L2 缓存命中率** | 稳态运行期 `l2_cache_hits / (l2_cache_hits + chunks_fetched)` | 首波 Singleflight 拉取 `4.2%–13.3%` 稀疏工作集后，同节点后续沙箱 Warm L2 `100%` 命中 | **稳态 1h 均值 $\ge 90\%$** | — | 内存已有 / `[Gap - P0]` 导出 |
+| **Storage L2 缓存命中率** | 稳态运行期 `l2_cache_hits / (l2_cache_hits + chunks_fetched)` | 首波 Singleflight 拉取 `4.2%–13.3%` 稀疏工作集后，同节点后续沙箱 Warm L2 `100%` 命中 | **稳态 1h 均值 $\ge 90\%$** | — | Edge 原生 `/metrics` 已内置 |
 
 > **错误预算燃烧率告警策略（Multi-Window Multi-Burn-Rate）**：针对 99.95% 可用性 SLO，设定快窗口（5m & 1h 燃烧率 $> 14.4\times$，即错误率 $> 0.72\%$）触发 **P0 Page**；慢窗口（30m & 6h 燃烧率 $> 6\times$，即错误率 $> 0.30\%$）触发 **P1 Urgent**，有效兼顾告警灵敏度与防误报。
 
@@ -383,7 +398,7 @@ groups:
           description: "高频 pause/resume 换页叠加物理内存紧张正在拖慢所有容器响应。"
           runbook_section: "Runbook-6"
 
-      # [依赖 Gap-P0: StorageStats 导出]
+      # [现状可落地: Edge 原生 /metrics 导出 StorageStats]
       - alert: StrataBoxStorageL2HitRatioLow
         expr: |
           (
@@ -401,6 +416,35 @@ groups:
         annotations:
           summary: "Edge {{ $labels.edge_id }} 256 KiB L2 缓存命中率低于 80%"
           description: "大量请求穿透至远端共享存储（3FS），可能由 L2 盘被清空、镜像碎片化或频繁拉取全新镜像导致。"
+          runbook_section: "Runbook-3"
+
+      # [现状可落地: Edge 原生 /metrics 导出 UffdTelemetry]
+      - alert: StrataBoxUffdFaultErrorsDetected
+        expr: sum by (edge_id) (increase(stratabox_uffd_errors_total[5m])) > 0
+        for: 0m
+        labels:
+          severity: P1
+          component: uffd
+        annotations:
+          summary: "Edge {{ $labels.edge_id }} 检测到 Firecracker UFFD 按需缺页错误"
+          description: "5 分钟内新增 {{ $value }} 次 UFFD 缺页服务错误，请检查远端快照分块拉取连通性与宿主机 userfaultfd 状态。"
+          runbook_section: "Runbook-6"
+
+      # [现状可落地: Edge 原生 /metrics 导出 BlockIoTelemetry]
+      - alert: StrataBoxBlockIoErrorsOrLatencyHigh
+        expr: |
+          sum by (edge_id) (increase(stratabox_storage_block_errors_total[5m])) > 0
+          or
+          max by (edge_id) (
+            histogram_quantile(0.99, sum by (le, edge_id, op) (rate(stratabox_storage_block_io_duration_seconds_bucket[5m])))
+          ) > 0.25
+        for: 3m
+        labels:
+          severity: P1
+          component: storage-block
+        annotations:
+          summary: "Edge {{ $labels.edge_id }} 块存储 (ublk/OverlayBD) 出现 I/O 错误或读写 P99 延迟超 250ms"
+          description: "VM 块设备出现读写错误（如 ActiveRwLayer 配额 ENOSPC 或远端 ZFile 拉取失败）或尾延迟异常升高。"
           runbook_section: "Runbook-3"
 
       # [现状可落地: node_exporter + textfile collector]
@@ -499,9 +543,9 @@ groups:
 2. **Dashboard 2 — Control Plane, Placement & IAM（控制面调度与多租户配额）**
    - `PlacementEngine` Power-of-k 调度分布热力图（检查是否均匀或向某台 Edge 倾斜）、`503` 重试率与被拒 Edge Top-10、`LocalInFlightDelta` 峰值、`Watcher` 轮询耗时与 `FleetSnapshot.version` 增速、Top-20 Project 配额使用率与 `429 QUOTA_EXCEEDED` 分布。
 3. **Dashboard 3 — Edge Runtime, Lifecycle & QoS（节点运行时、暂停恢复与安全审计）**
-   - 单节点 Running / Paused / Creating / Failed 沙箱曲线、逻辑预留内存 vs 宿主机真实 `MemUsed` 对比（评估超售效率）、`pause`/`resume` 延迟与单次回收字节分布、Firecracker UFFD `faults_served` / `diff_layer_hits` / `errors`、Aether RPC 耗时与错误类型、AppArmor/Seccomp 拒绝事件计数。
-4. **Dashboard 4 — Storage L2 & Host Kernel Deep Dive（存储 L2 缓存与宿主机内核健康）**
-   - 256 KiB L2 缓存命中率、远端 3FS 拉取吞吐 vs 本地写入吞吐、chunk fault P99 延迟、NVMe IOPS & `await` 延迟、Swap `pswpin/pswpout` 与剩余 Swap、`/var/tmp` 与 `work_dir` 容量及 Inode 使用率、宿主机 `stratabox-*` cgroup 数 / Edge 私有 mount 数 / `dv*` veth & `dt*` tap 数 / conntrack / FD 使用率曲线。
+   - 单节点 Running / Paused / Creating / Failed 沙箱曲线、逻辑预留内存 vs 宿主机真实 `MemUsed` 对比（评估超售效率）、`pause`/`resume` 延迟与单次回收字节分布、Firecracker UFFD 按需缺页活跃会话与吞吐（`stratabox_uffd_active_sessions`、`rate(stratabox_uffd_faults_served_total[1m])`、`rate(stratabox_uffd_bytes_copied_total[1m])`、`stratabox_uffd_layer_hits_total{layer="diff"|"base"}`、`stratabox_uffd_zero_pages_served_total`、`stratabox_uffd_remove_events_total`、`stratabox_uffd_errors_total`）、Aether RPC 耗时与错误类型、AppArmor/Seccomp 拒绝事件计数。
+4. **Dashboard 4 — Storage L2, OverlayBD/`ublk` Block I/O & Host Kernel Deep Dive（存储 L2 缓存、块设备 I/O 与宿主机内核健康）**
+   - 256 KiB L2 缓存命中率、远端 3FS/S3 拉取吞吐 vs 本地写入吞吐、活跃 VM 块设备与可写卷水位（`stratabox_storage_block_devices_active{backend="ublk"|"loop_fuse"}`、`stratabox_storage_overlaybd_volumes_active`、`stratabox_storage_overlaybd_dirty_bytes`）、块设备 IOPS/吞吐/错误率与读写延迟分位数（`rate(stratabox_storage_block_ops_total{op="read"|"write"|"flush"|"discard"}[1m])`、`rate(stratabox_storage_block_bytes_total{op="read"|"write"}[1m])`、`stratabox_storage_block_errors_total`、`histogram_quantile(0.99, sum by (le, edge_id, op) (rate(stratabox_storage_block_io_duration_seconds_bucket[5m])))`）、NVMe IOPS & `await` 延迟、Swap `pswpin/pswpout` 与剩余 Swap、`/var/tmp` 与 `work_dir` 容量及 Inode 使用率、宿主机 `stratabox-*` cgroup 数 / Edge 私有 mount 数 / `dv*` veth & `dt*` tap 数 / conntrack / FD 使用率曲线。
 
 ---
 
@@ -936,7 +980,8 @@ for cg in /sys/fs/cgroup/stratabox-*/*; do
     "$(basename "$cg")" $((cur/1048576)) $((swp/1048576)) "$smax" "$frz" "$oom"
 done | sort -k3,3nr | head -n 25
 
-# Step 4: 若为 Firecracker MicroVM 恢复慢，检查 UFFD 日志与快照目录大小/diff 链深度
+# Step 4: 若为 Firecracker MicroVM 恢复慢，检查 Edge /metrics 中的 UFFD 与块存储指标、UFFD 日志与快照目录大小/diff 链深度
+curl -sS "http://127.0.0.1:19001/metrics" | grep -E "^stratabox_(uffd|storage_block|storage_overlaybd)_"
 journalctl -u stratabox-edge --since "15 minutes ago" --no-pager | grep -iE "UFFD|snapshot|pause|resume" | tail -n 50
 du -sh <work_dir>/snapshots/* 2>/dev/null | sort -hr | head -n 15
 ```
@@ -1027,7 +1072,7 @@ du -sh <work_dir>/snapshots/* 2>/dev/null | sort -hr | head -n 15
 | **OBS-GAP-04** | **`[单机已内置 / 多活 P1]`** | **Control Plane IAM 持久化与跨副本多活共享** | `stratabox-control/src/iam/sqlite_store` **已内置嵌入式 SQLite WAL 直写持久化**（`STRATABOX_IAM_DB_PATH`），单实例重启不丢状态；多副本双活需共享数据库。 | 跨机双活控制面需共享 IAM 存储。 | 面向多副本双活扩展 PostgreSQL HA + Redis 缓存后端。 |
 | **OBS-GAP-05** | **`[Gap - P1]`** | **缺少 `/readyz` 就绪探针与独立 HTTP Cordon/Drain 接口** | `util.rs` 与 `router/` 提供 `/healthz`；守护进程热升级重接已内置（`state.json`），整机排空当前通过 Sidecar `503` 实现。 | 需配合 Sidecar 完成整机优雅排空。 | 新增 `POST /v1/edge/cordon`（心跳 `schedulable` 字段）与 Control/Edge `/readyz` 探针。 |
 | **OBS-GAP-06** | **`[Gap - P1]`** | **分布式追踪（OpenTelemetry `traceparent`）缺失** | 无 OTel 集成，`RpcRequestFrame` 无追踪头字段。 | 高并发下难以自动串联跨组件 Span。 | `stratabox-proto::RpcRequestFrame` 新增可选 `traceparent`；接入 OTLP exporter。 |
-| **OBS-GAP-07** | **`[Gap - P1]`** | **细分 `UffdMetrics` 与 GPU/编译缓存扩展指标导出** | 核心计数与 `compile_cache_hits`/`misses` 已维护，部分细分维度可继续同步至 Prometheus `/metrics`。 | 深度性能画像需结合心跳与日志。 | 扩展 `/metrics` 导出完整 `UffdMetricsSnapshot` 与 GPU/MIG 租约水位。 |
+| **OBS-GAP-07** | **`[UFFD & Block 已内置 / P1]`** | **存储扩展统计与 GPU/编译缓存细分指标导出** | Edge `/metrics` **已原生导出全量 9 组 `stratabox_uffd_*`（`UffdTelemetry`）与 7 组 `stratabox_storage_block_*` / `stratabox_storage_overlaybd_*`（`BlockIoTelemetry`）指标**；`DetailedStorageStats`（`metadata_prefetches`/`compactions_run`/`pack_diffs_run`）与 `compile_cache_hits`/`misses` 内存计数已维护，待继续同步至 `/metrics`。 | 深度编译缓存与 GPU 租约画像需结合心跳与日志。 | 扩展 `/metrics` 导出 `DetailedStorageStats`、FnCall 分语言延迟直方图与 GPU/MIG 租约水位。 |
 | **OBS-GAP-08** | **`[Gap - P1]`** | **安全事件与噪音邻居 I/O 隔离可观测/限流缺失** | `cgroup/` 尚未写 `io.max`；`mark_failed_locked` 清理目录前可自动转存尾行摘要。 | 高磁盘写沙箱可引发同机 IO 抖动。 | 增加 eBPF Per-CPU drop 计数、`CgroupLimits` `io.max` 与失败日志尾行转存。 |
 | **OBS-GAP-09a** | **`[当前已内置]`** | **Container `LocalExt4` `upperdir` 磁盘与 inode 硬配额** | `stratabox-storage/src/quota/` 已内置 XFS `pquota` / ext4 `prjquota`（及无项目配额时 loopback ext4 回退）。 | — | 已闭环。 |
 | **OBS-GAP-09b** | **`[当前已内置]`** | **本地 256 KiB L2 Chunk 缓存水位 LRU 淘汰** | `stratabox-storage/src/backing/evictor.rs` **已内置引用计数钉住 + `85% -> 70%` 高低水位 `L2ChunkEvictor`**。 | — | 已闭环。 |

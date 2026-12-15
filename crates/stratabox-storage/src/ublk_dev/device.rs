@@ -19,6 +19,7 @@ use super::ctrl::{ensure_ublk_node, open_ublk_char, UblkCtrlClient};
 use super::loop_fuse::sync_block_node;
 use super::queue::{spawn_ublk_queue_worker, QueueStopHandle, QueueWorkerConfig};
 use super::UblkBlockTarget;
+use crate::block_metrics::BlockDeviceGaugeGuard;
 use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +36,7 @@ pub struct UblkDevice {
     target: Arc<dyn UblkBlockTarget>,
     stop_handle: Arc<QueueStopHandle>,
     worker: Mutex<Option<JoinHandle<()>>>,
+    gauge_guard: Option<BlockDeviceGaugeGuard>,
     quiesced: AtomicBool,
     detached: AtomicBool,
 }
@@ -159,6 +161,7 @@ impl UblkDevice {
                 target,
                 stop_handle,
                 worker: Mutex::new(Some(worker)),
+                gauge_guard: None,
                 quiesced: AtomicBool::new(false),
                 detached: AtomicBool::new(false),
             }),
@@ -229,9 +232,14 @@ impl UblkDevice {
             target,
             stop_handle,
             worker: Mutex::new(Some(worker)),
+            gauge_guard: None,
             quiesced: AtomicBool::new(false),
             detached: AtomicBool::new(false),
         })
+    }
+
+    pub(super) fn set_gauge_guard(&mut self, guard: BlockDeviceGaugeGuard) {
+        self.gauge_guard = Some(guard);
     }
 
     pub fn dev_id(&self) -> u32 {
@@ -283,6 +291,9 @@ impl UblkDevice {
         if let Some(handle) = self.worker.lock().take() {
             let _ = handle.join();
         }
+        if let Some(guard) = &self.gauge_guard {
+            guard.release();
+        }
         Ok(())
     }
 
@@ -291,28 +302,34 @@ impl UblkDevice {
         if self.detached.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        let mut ctrl = UblkCtrlClient::open()?;
-        let stop_res = ctrl.simple_dev_cmd(
-            self.dev_id,
-            self.ioctl_encode,
-            UBLK_U_CMD_STOP_DEV,
-            UBLK_CMD_STOP_DEV,
-            0,
-            "STOP_DEV",
-        );
-        self.stop_handle.trigger();
-        if let Some(handle) = self.worker.lock().take() {
-            let _ = handle.join();
+        let ctrl_res = (|| -> ApiResult<()> {
+            let mut ctrl = UblkCtrlClient::open()?;
+            let stop_res = ctrl.simple_dev_cmd(
+                self.dev_id,
+                self.ioctl_encode,
+                UBLK_U_CMD_STOP_DEV,
+                UBLK_CMD_STOP_DEV,
+                0,
+                "STOP_DEV",
+            );
+            self.stop_handle.trigger();
+            if let Some(handle) = self.worker.lock().take() {
+                let _ = handle.join();
+            }
+            let del_res = ctrl.simple_dev_cmd(
+                self.dev_id,
+                self.ioctl_encode,
+                UBLK_U_CMD_DEL_DEV,
+                UBLK_CMD_DEL_DEV,
+                0,
+                "DEL_DEV",
+            );
+            stop_res.and(del_res)
+        })();
+        if let Some(guard) = &self.gauge_guard {
+            guard.release();
         }
-        let del_res = ctrl.simple_dev_cmd(
-            self.dev_id,
-            self.ioctl_encode,
-            UBLK_U_CMD_DEL_DEV,
-            UBLK_CMD_DEL_DEV,
-            0,
-            "DEL_DEV",
-        );
-        stop_res.and(del_res)
+        ctrl_res
     }
 }
 

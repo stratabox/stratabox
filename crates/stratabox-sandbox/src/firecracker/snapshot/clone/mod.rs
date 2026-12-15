@@ -3,6 +3,7 @@
 mod remote;
 
 pub use self::remote::clone_firecracker_from_remote_chunks;
+pub(crate) use self::remote::clone_firecracker_from_remote_chunks_with_telemetry;
 
 use super::super::{
     FirecrackerInstance, FirecrackerSnapshotConfig, RunningFc, StagedBackingFile,
@@ -14,13 +15,16 @@ use crate::jailer::FirecrackerJailerConfig;
 use crate::network::{
     resolve_default_dns_servers, SandboxTapLink, ServiceEndpointRegistry, TapLeaseGuard,
 };
-use crate::uffd::{clone_disk_cow, DiffSnapshotChain, SnapshotTemplateManifest};
+use crate::uffd::{
+    clone_disk_cow, DiffSnapshotChain, SnapshotTemplateManifest, UffdTelemetryAggregator,
+};
 use crate::vm::DEFAULT_GUEST_VSOCK_PORT;
 use parking_lot::RwLock;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::Arc;
 use stratabox_proto::error::{ApiError, ApiResult};
 use stratabox_proto::models::{BackendKind, SnapshotRestoreMode};
 use stratabox_proto::traits::{AetherEndpoint, SandboxSpawnSpec, SpawnedSandbox};
@@ -37,6 +41,34 @@ pub async fn clone_firecracker_from_snapshot(
     default_boot_timeout_ms: u64,
     jailer_cfg: &FirecrackerJailerConfig,
     snapshot_cfg: &FirecrackerSnapshotConfig,
+) -> ApiResult<(SpawnedSandbox, FirecrackerInstance)> {
+    clone_firecracker_from_snapshot_with_telemetry(
+        spec,
+        manifest,
+        restore_mode,
+        cgroup_mgr,
+        registry,
+        firecracker_bin,
+        default_boot_timeout_ms,
+        jailer_cfg,
+        snapshot_cfg,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn clone_firecracker_from_snapshot_with_telemetry(
+    spec: &SandboxSpawnSpec,
+    manifest: &SnapshotTemplateManifest,
+    restore_mode: SnapshotRestoreMode,
+    cgroup_mgr: &CgroupManager,
+    registry: &ServiceEndpointRegistry,
+    firecracker_bin: &Path,
+    default_boot_timeout_ms: u64,
+    jailer_cfg: &FirecrackerJailerConfig,
+    snapshot_cfg: &FirecrackerSnapshotConfig,
+    uffd_telemetry: Option<Arc<UffdTelemetryAggregator>>,
 ) -> ApiResult<(SpawnedSandbox, FirecrackerInstance)> {
     let spec_c = spec.clone();
     let manifest_c = manifest.clone();
@@ -161,6 +193,16 @@ pub async fn clone_firecracker_from_snapshot(
                 None
             };
 
+            let cleanup_disks_and_sock = || {
+                if let Some(ref rw) = rw_disk_host_path {
+                    let _ = fs::remove_file(rw);
+                }
+                if let Some(ref dk) = docker_disk_host_path {
+                    let _ = fs::remove_file(dk);
+                }
+                cleanup_sock_dir();
+            };
+
             let dns_servers = resolve_default_dns_servers(&spec_c.request.dns_servers);
             let tap = if manifest_c.has_tap && Path::new("/dev/net/tun").exists() {
                 match SandboxTapLink::setup_with_owner(
@@ -173,13 +215,7 @@ pub async fn clone_firecracker_from_snapshot(
                 ) {
                     Ok(t) => Some(t),
                     Err(e) => {
-                        if let Some(ref rw) = rw_disk_host_path {
-                            let _ = fs::remove_file(rw);
-                        }
-                        if let Some(ref dk) = docker_disk_host_path {
-                            let _ = fs::remove_file(dk);
-                        }
-                        cleanup_sock_dir();
+                        cleanup_disks_and_sock();
                         return Err(e);
                     }
                 }
@@ -197,13 +233,7 @@ pub async fn clone_firecracker_from_snapshot(
                 for entry in &manifest_c.staged_pmem_backings {
                     let host_p = PathBuf::from(&entry.host_path);
                     if !host_p.exists() {
-                        if let Some(ref rw) = rw_disk_host_path {
-                            let _ = fs::remove_file(rw);
-                        }
-                        if let Some(ref dk) = docker_disk_host_path {
-                            let _ = fs::remove_file(dk);
-                        }
-                        cleanup_sock_dir();
+                        cleanup_disks_and_sock();
                         return Err(ApiError::not_found(format!(
                             "snapshot '{}' pmem layer missing: {}",
                             manifest_c.snapshot_id,
@@ -218,13 +248,7 @@ pub async fn clone_firecracker_from_snapshot(
                 for entry in &manifest_c.staged_ro_drive_backings {
                     let host_p = PathBuf::from(&entry.host_path);
                     if !host_p.exists() {
-                        if let Some(ref rw) = rw_disk_host_path {
-                            let _ = fs::remove_file(rw);
-                        }
-                        if let Some(ref dk) = docker_disk_host_path {
-                            let _ = fs::remove_file(dk);
-                        }
-                        cleanup_sock_dir();
+                        cleanup_disks_and_sock();
                         return Err(ApiError::not_found(format!(
                             "snapshot '{}' read-only drive backing missing: {}",
                             manifest_c.snapshot_id,
@@ -240,13 +264,7 @@ pub async fn clone_firecracker_from_snapshot(
                 pmem_layer_blobs.clear();
                 for (idx, layer_path) in manifest_c.pmem_layer_files.iter().enumerate() {
                     if !layer_path.exists() {
-                        if let Some(ref rw) = rw_disk_host_path {
-                            let _ = fs::remove_file(rw);
-                        }
-                        if let Some(ref dk) = docker_disk_host_path {
-                            let _ = fs::remove_file(dk);
-                        }
-                        cleanup_sock_dir();
+                        cleanup_disks_and_sock();
                         return Err(ApiError::not_found(format!(
                             "snapshot '{}' pmem layer missing: {}",
                             manifest_c.snapshot_id,
@@ -261,13 +279,7 @@ pub async fn clone_firecracker_from_snapshot(
                     let blob_opt = manifest_c.pmem_layer_blobs.get(idx).and_then(|b| b.as_ref());
                     if let Some(blob_path) = blob_opt {
                         if !blob_path.exists() {
-                            if let Some(ref rw) = rw_disk_host_path {
-                                let _ = fs::remove_file(rw);
-                            }
-                            if let Some(ref dk) = docker_disk_host_path {
-                                let _ = fs::remove_file(dk);
-                            }
-                            cleanup_sock_dir();
+                            cleanup_disks_and_sock();
                             return Err(ApiError::not_found(format!(
                                 "snapshot '{}' layer blob missing: {}",
                                 manifest_c.snapshot_id,
@@ -298,13 +310,7 @@ pub async fn clone_firecracker_from_snapshot(
             ) {
                 Ok(l) => l,
                 Err(e) => {
-                    if let Some(ref rw) = rw_disk_host_path {
-                        let _ = fs::remove_file(rw);
-                    }
-                    if let Some(ref dk) = docker_disk_host_path {
-                        let _ = fs::remove_file(dk);
-                    }
-                    cleanup_sock_dir();
+                    cleanup_disks_and_sock();
                     return Err(e);
                 }
             };
@@ -350,6 +356,7 @@ pub async fn clone_firecracker_from_snapshot(
                 snapshot: tokio::sync::Mutex::new(None),
                 template_anchor: tokio::sync::Mutex::new(None),
                 running: tokio::sync::Mutex::new(None),
+                uffd_telemetry: RwLock::new(uffd_telemetry),
                 _sock_dir_lock: sock_dir_lock,
             };
 

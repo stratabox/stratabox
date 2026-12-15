@@ -121,6 +121,7 @@ impl SandboxRuntime for LinuxSandboxRuntime {
                     &self.config.firecracker_snapshots,
                 )
                 .await?;
+                fc_inst.set_uffd_telemetry(Arc::clone(&self.uffd_telemetry));
                 Self::refresh_fc_runtime_meta(&fc_inst);
                 self.sandboxes.insert(
                     spec.sandbox_id.clone(),
@@ -367,6 +368,10 @@ impl SandboxRuntime for LinuxSandboxRuntime {
 
     fn fncall_pool_telemetry(&self) -> stratabox_proto::FnCallPoolTelemetry {
         self.fncall_pool.telemetry()
+    }
+
+    fn uffd_telemetry(&self) -> stratabox_proto::UffdTelemetry {
+        self.uffd_telemetry.snapshot()
     }
 
     async fn create_snapshot(

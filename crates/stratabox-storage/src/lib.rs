@@ -3,6 +3,7 @@
 //! and scrubbed `pack_diff` layer packaging.
 
 pub mod backing;
+pub mod block_metrics;
 pub mod compactor;
 pub mod cow_block;
 pub mod erofs;
@@ -27,6 +28,9 @@ pub use backing::{
     PrefetchedMultiDevLayer, RemoteChunkBackend, S3BackendConfig, S3RangeBackend, SigV4Params,
     SignedHeaders, DEFAULT_L2_HIGH_WATERMARK_PCT, DEFAULT_L2_LOW_WATERMARK_PCT,
     EMPTY_PAYLOAD_SHA256, UNSIGNED_PAYLOAD,
+};
+pub use block_metrics::{
+    BlockDeviceBackend, BlockDeviceGaugeGuard, BlockIoMetrics, MeteredBlockTarget,
 };
 pub use compactor::{
     compact_layers, compact_layers_default, plan_compaction_groups, CompactedLayer,
@@ -81,7 +85,9 @@ pub use stratabox_proto::models::{
     LayerKind, OverlayBdSandboxSidecar, PackDiffRequest, PackDiffResponse,
     OVERLAYBD_SIDECAR_FILENAME,
 };
-pub use stratabox_proto::traits::{MountedRootfs, RootfsSpec, StorageProvider, StorageStats};
+pub use stratabox_proto::traits::{
+    BlockIoTelemetry, MountedRootfs, RootfsSpec, StorageProvider, StorageStats,
+};
 pub use ublk_dev::{
     detach_ublk_device_by_id, detach_ublk_device_by_path, gc_stale_ublk_devices,
     probe_ublk_available, BlockBackendMode, LoopFuseBlockDevice, ManagedBlockDevice,

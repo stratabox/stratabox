@@ -11,6 +11,7 @@ use crate::network::{
 };
 use crate::uffd::{
     materialize_sparse_file_from_chunks, DiffSnapshotChain, RemoteChunkedBacking, UffdBacking,
+    UffdTelemetryAggregator,
 };
 use crate::vm::DEFAULT_GUEST_VSOCK_PORT;
 use base64::engine::general_purpose::STANDARD as B64_STD;
@@ -42,6 +43,36 @@ pub async fn clone_firecracker_from_remote_chunks(
     default_boot_timeout_ms: u64,
     jailer_cfg: &FirecrackerJailerConfig,
     snapshot_cfg: &FirecrackerSnapshotConfig,
+) -> ApiResult<(SpawnedSandbox, FirecrackerInstance)> {
+    clone_firecracker_from_remote_chunks_with_telemetry(
+        spec,
+        manifest,
+        chunk_fetcher,
+        chunk_cache_dir,
+        cgroup_mgr,
+        registry,
+        firecracker_bin,
+        default_boot_timeout_ms,
+        jailer_cfg,
+        snapshot_cfg,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn clone_firecracker_from_remote_chunks_with_telemetry(
+    spec: &SandboxSpawnSpec,
+    manifest: &SnapshotChunkManifest,
+    chunk_fetcher: Arc<dyn RemoteChunkFetcher>,
+    chunk_cache_dir: Option<PathBuf>,
+    cgroup_mgr: &CgroupManager,
+    registry: &ServiceEndpointRegistry,
+    firecracker_bin: &Path,
+    default_boot_timeout_ms: u64,
+    jailer_cfg: &FirecrackerJailerConfig,
+    snapshot_cfg: &FirecrackerSnapshotConfig,
+    uffd_telemetry: Option<Arc<UffdTelemetryAggregator>>,
 ) -> ApiResult<(SpawnedSandbox, FirecrackerInstance)> {
     if manifest.info.backend != BackendKind::MicroVm {
         return Err(ApiError::invalid_argument(format!(
@@ -297,6 +328,7 @@ pub async fn clone_firecracker_from_remote_chunks(
                 snapshot: tokio::sync::Mutex::new(None),
                 template_anchor: tokio::sync::Mutex::new(None),
                 running: tokio::sync::Mutex::new(None),
+                uffd_telemetry: RwLock::new(uffd_telemetry),
                 _sock_dir_lock: sock_dir_lock,
             };
 

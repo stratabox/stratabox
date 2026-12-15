@@ -2,6 +2,7 @@
 
 mod host_http_prometheus;
 mod prometheus;
+mod subsystem_prometheus;
 
 use crate::service::EdgeDaemon;
 use dashmap::DashMap;

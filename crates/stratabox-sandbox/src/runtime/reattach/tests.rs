@@ -32,6 +32,7 @@ fn build_unprivileged_linux_runtime_for_test(cgroup_parent: PathBuf) -> LinuxSan
         materializing_snapshots: Arc::new(DashMap::new()),
         vm_image_allowlist_override: RwLock::new(None),
         preserve_sandboxes_on_drop: AtomicBool::new(false),
+        uffd_telemetry: Arc::new(crate::uffd::UffdTelemetryAggregator::new()),
         sandboxes: DashMap::new(),
     }
 }

@@ -250,10 +250,11 @@ impl LinuxStorageProvider {
             None
         };
 
-        let managed = Arc::new(ManagedBlockDevice::attach(
+        let managed = Arc::new(ManagedBlockDevice::attach_with_metrics(
             mode,
             Arc::clone(&target) as Arc<dyn UblkBlockTarget>,
             fallback_fuse,
+            Arc::clone(&self.inner.block_io_metrics),
         )?);
 
         let sidecar_path = sandbox_root.join(OVERLAYBD_SIDECAR_FILENAME);
@@ -344,9 +345,10 @@ impl LinuxStorageProvider {
 
         if sidecar.backend_kind == "ublk" {
             if let Some(dev_id) = sidecar.ublk_dev_id {
-                if let Ok(recovered) = ManagedBlockDevice::recover_ublk(
+                if let Ok(recovered) = ManagedBlockDevice::recover_ublk_with_metrics(
                     dev_id,
                     Arc::clone(&target) as Arc<dyn UblkBlockTarget>,
+                    Arc::clone(&self.inner.block_io_metrics),
                 ) {
                     return RecoveredOverlayBdState {
                         managed_block_dev: Some(Arc::new(recovered)),

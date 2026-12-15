@@ -11,7 +11,9 @@ use stratabox_proto::models::{
     ImportOciLayerRequest, LayerInfo, LayerKind, ModifiedFileEntry, OciRuntimeConfig,
     PackDiffRequest, PackDiffResponse, UploadLayerRequest,
 };
-use stratabox_proto::traits::{MountedRootfs, RootfsSpec, StorageProvider, StorageStats};
+use stratabox_proto::traits::{
+    BlockIoTelemetry, MountedRootfs, RootfsSpec, StorageProvider, StorageStats,
+};
 
 #[async_trait]
 impl StorageProvider for LinuxStorageProvider {
@@ -271,5 +273,9 @@ impl StorageProvider for LinuxStorageProvider {
 
     fn storage_stats(&self) -> StorageStats {
         self.inner.metrics.snapshot_proto()
+    }
+
+    fn block_io_telemetry(&self) -> BlockIoTelemetry {
+        LinuxStorageProvider::block_io_telemetry(self)
     }
 }

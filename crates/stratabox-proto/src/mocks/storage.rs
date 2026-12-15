@@ -6,7 +6,9 @@ use crate::models::{
     FileChangeKind, LayerInfo, ModifiedFileEntry, PackDiffRequest, PackDiffResponse,
     UploadLayerRequest,
 };
-use crate::traits::{infer_layer_kind, MountedRootfs, RootfsSpec, StorageProvider};
+use crate::traits::{
+    infer_layer_kind, BlockIoTelemetry, MountedRootfs, RootfsSpec, StorageProvider,
+};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
@@ -20,6 +22,7 @@ pub struct MockStorageProvider {
     packed_count: AtomicU64,
     cleaned_up_ids: Mutex<Vec<SandboxId>>,
     recovered_rootfs_ids: Mutex<Vec<SandboxId>>,
+    block_io_telemetry: Mutex<BlockIoTelemetry>,
 }
 
 impl MockStorageProvider {
@@ -41,6 +44,7 @@ impl MockStorageProvider {
             packed_count: AtomicU64::new(0),
             cleaned_up_ids: Mutex::new(Vec::new()),
             recovered_rootfs_ids: Mutex::new(Vec::new()),
+            block_io_telemetry: Mutex::new(BlockIoTelemetry::default()),
         }
     }
 
@@ -50,6 +54,11 @@ impl MockStorageProvider {
 
     pub fn recovered_rootfs_sandbox_ids(&self) -> Vec<SandboxId> {
         self.recovered_rootfs_ids.lock().clone()
+    }
+
+    /// Override the [`BlockIoTelemetry`] snapshot returned by [`StorageProvider::block_io_telemetry`].
+    pub fn set_block_io_telemetry(&self, telemetry: BlockIoTelemetry) {
+        *self.block_io_telemetry.lock() = telemetry;
     }
 }
 
@@ -318,5 +327,9 @@ impl StorageProvider for MockStorageProvider {
 
     fn list_modified_files(&self, rootfs: &MountedRootfs) -> ApiResult<Vec<ModifiedFileEntry>> {
         scan_mock_upper_dir(&rootfs.upper_dir, &rootfs.lower_dirs)
+    }
+
+    fn block_io_telemetry(&self) -> BlockIoTelemetry {
+        self.block_io_telemetry.lock().clone()
     }
 }

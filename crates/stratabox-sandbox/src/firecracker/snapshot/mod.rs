@@ -8,6 +8,10 @@ mod restore;
 mod template;
 
 pub use clone::{clone_firecracker_from_remote_chunks, clone_firecracker_from_snapshot};
+pub(crate) use clone::{
+    clone_firecracker_from_remote_chunks_with_telemetry,
+    clone_firecracker_from_snapshot_with_telemetry,
+};
 #[allow(unused_imports)]
 pub use disk_sparse::{
     discover_overlaybd_sidecar, register_overlaybd_sidecar_path, snapshot_block_device_sparse,

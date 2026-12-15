@@ -8,6 +8,7 @@
 //!   [`SnapshotTemplateManifest`], [`clone_disk_cow`]).
 
 mod abi;
+mod aggregator;
 mod chain;
 pub mod remote;
 mod server;
@@ -31,6 +32,7 @@ pub use abi::{
     UFFD_FEATURE_THREAD_ID, UFFD_PAGEFAULT_FLAG_MINOR, UFFD_PAGEFAULT_FLAG_WP,
     UFFD_PAGEFAULT_FLAG_WRITE, UFFD_USER_MODE_ONLY,
 };
+pub use aggregator::UffdTelemetryAggregator;
 pub use chain::{
     clone_disk_cow, clone_file_cow_sparse, merge_diff_into_base, DiffSnapshotChain, MergeStats,
 };

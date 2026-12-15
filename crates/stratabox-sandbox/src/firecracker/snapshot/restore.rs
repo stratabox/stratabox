@@ -91,6 +91,7 @@ impl FirecrackerInstance {
         let snap_path_c = snap_path.to_path_buf();
         let chain_c = chain.clone();
         let uffd_override_c = uffd_backing_override.clone();
+        let uffd_agg = self.uffd_telemetry.read().clone();
 
         let prep = tokio::task::spawn_blocking(move || -> ApiResult<PreparedSnapshotRestore> {
             let mut jail_root_opt = if use_jailer {
@@ -157,11 +158,14 @@ impl FirecrackerInstance {
                             jail.prepare_uffd_socket("uffd.sock")?;
                         let backing =
                             uffd_override_c.unwrap_or_else(|| chain_c.to_uffd_backing());
-                        let srv = UffdServer::start(
+                        let mut srv = UffdServer::start(
                             &host_uffd_sock,
                             backing,
                             Some((jailer_cfg.uid, jailer_cfg.gid)),
                         )?;
+                        if let Some(ref agg) = uffd_agg {
+                            srv.attach_telemetry(agg);
+                        }
                         Ok((
                             api_host,
                             vsock_host,
@@ -203,7 +207,10 @@ impl FirecrackerInstance {
                         let uffd_sock = sock_dir.join(format!("uffd-g{next_gen}.sock"));
                         let backing =
                             uffd_override_c.unwrap_or_else(|| chain_c.to_uffd_backing());
-                        let srv = UffdServer::start(&uffd_sock, backing, None)?;
+                        let mut srv = UffdServer::start(&uffd_sock, backing, None)?;
+                        if let Some(ref agg) = uffd_agg {
+                            srv.attach_telemetry(agg);
+                        }
                         Ok((
                             api_host,
                             vsock_host,

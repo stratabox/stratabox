@@ -7,7 +7,9 @@ mod vm_clone;
 
 pub(in crate::runtime) use self::export::materialize_remote_into_store;
 
-use crate::firecracker::{clone_firecracker_from_snapshot, manifest_to_snapshot_info};
+use crate::firecracker::{
+    clone_firecracker_from_snapshot_with_telemetry, manifest_to_snapshot_info,
+};
 use crate::runtime::{LinuxSandboxRuntime, ManagedSandbox};
 use crate::uffd::{validate_snapshot_id, SnapshotTemplateManifest, SnapshotTemplateStore};
 use base64::engine::general_purpose::STANDARD as B64_STD;
@@ -338,7 +340,7 @@ impl LinuxSandboxRuntime {
 
         match manifest.backend {
             BackendKind::MicroVm => {
-                let (spawned, fc_inst) = clone_firecracker_from_snapshot(
+                let (spawned, fc_inst) = clone_firecracker_from_snapshot_with_telemetry(
                     spec,
                     &manifest,
                     restore_mode,
@@ -348,6 +350,7 @@ impl LinuxSandboxRuntime {
                     self.config.vm_boot_timeout_ms,
                     &self.config.firecracker_jailer,
                     &self.config.firecracker_snapshots,
+                    Some(Arc::clone(&self.uffd_telemetry)),
                 )
                 .await?;
                 Self::refresh_fc_runtime_meta(&fc_inst);

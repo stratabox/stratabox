@@ -33,6 +33,10 @@ pub use id::{
     encode_snapshot_id_for_path, validate_and_encode_snapshot_id, validate_snapshot_id,
     IdParseError, SandboxId, SandboxIdParts,
 };
+pub use metrics::{
+    LatencyHistogram, LatencyHistogramSnapshot, PrometheusBuilder,
+    DEFAULT_BLOCK_IO_LATENCY_BUCKETS, DEFAULT_HTTP_LATENCY_BUCKETS, PROMETHEUS_CONTENT_TYPE,
+};
 #[cfg(any(test, feature = "test-utils"))]
 pub use mocks::{MockSandboxRuntime, MockStorageProvider};
 pub use models::*;
@@ -49,9 +53,10 @@ pub use rpc::{
 };
 #[cfg(any(test, feature = "host", feature = "test-utils"))]
 pub use traits::{
-    AetherEndpoint, AsyncReadWrite, BoxedAetherStream, FnCallPoolTelemetry, MountedRootfs,
-    PauseMetrics, RemoteChunkFetcher, ResumeMetrics, RootfsSpec, SandboxReattachSpec,
-    SandboxRuntime, SandboxSpawnSpec, SpawnedSandbox, StorageProvider, StorageStats,
+    AetherEndpoint, AsyncReadWrite, BlockIoTelemetry, BoxedAetherStream, FnCallPoolTelemetry,
+    MountedRootfs, PauseMetrics, RemoteChunkFetcher, ResumeMetrics, RootfsSpec,
+    SandboxReattachSpec, SandboxRuntime, SandboxSpawnSpec, SpawnedSandbox, StorageProvider,
+    StorageStats, UffdTelemetry,
 };
 
 use std::time::{SystemTime, UNIX_EPOCH};

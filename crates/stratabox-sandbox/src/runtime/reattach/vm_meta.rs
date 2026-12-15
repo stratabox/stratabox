@@ -217,6 +217,7 @@ impl PersistedFirecrackerMeta {
             snapshot: tokio::sync::Mutex::new(self.active_snapshot),
             template_anchor: tokio::sync::Mutex::new(None),
             running: tokio::sync::Mutex::new(running_opt),
+            uffd_telemetry: RwLock::new(None),
             _sock_dir_lock: sock_dir_lock,
         })
     }

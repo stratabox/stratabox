@@ -6,6 +6,7 @@ mod handshake;
 mod page_ops;
 
 use super::abi::host_page_size;
+use super::aggregator::{UffdTelemetryAggregator, UffdTelemetryLease};
 use crate::common::uds::bind_unix_listener_preserve_parent;
 use fault_loop::run_uffd_server_loop;
 pub use handshake::send_uffd_handshake;
@@ -174,6 +175,7 @@ impl UffdMetrics {
 pub struct UffdServer {
     sock_path: PathBuf,
     metrics: Arc<UffdMetrics>,
+    telemetry_lease: Option<UffdTelemetryLease>,
     shutdown_fd: Option<Arc<OwnedFd>>,
     shutdown_flag: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
@@ -272,11 +274,27 @@ impl UffdServer {
         Ok(Self {
             sock_path: sock_path.to_path_buf(),
             metrics,
+            telemetry_lease: None,
             shutdown_fd: Some(shutdown_fd),
             shutdown_flag,
             running,
             thread: Some(thread),
         })
+    }
+
+    /// Register this server with a node-wide [`UffdTelemetryAggregator`] so live counters and
+    /// `active_sessions` are included while active and atomically retired on shutdown or drop.
+    pub fn attach_telemetry(&mut self, aggregator: &Arc<UffdTelemetryAggregator>) {
+        if self
+            .telemetry_lease
+            .as_ref()
+            .is_some_and(|lease| lease.belongs_to(aggregator))
+        {
+            return;
+        }
+        self.telemetry_lease = Some(
+            aggregator.register_session(Arc::clone(&self.metrics), Arc::clone(&self.running)),
+        );
     }
 
     /// Path of the Unix domain socket listening for Firecracker's UFFD handshake.
@@ -306,6 +324,9 @@ impl UffdServer {
         self.signal_shutdown();
         if let Some(handle) = self.thread.take() {
             let _ = handle.join();
+        }
+        if let Some(mut lease) = self.telemetry_lease.take() {
+            lease.retire();
         }
         self.shutdown_fd.take();
         let _ = fs::remove_file(&self.sock_path);

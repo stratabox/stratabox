@@ -5,7 +5,8 @@ use super::{
     ContainerSnapshotSidecar,
 };
 use crate::firecracker::{
-    clone_firecracker_from_remote_chunks, manifest_to_snapshot_info, snapshot_disk_to_template,
+    clone_firecracker_from_remote_chunks_with_telemetry, manifest_to_snapshot_info,
+    snapshot_disk_to_template,
 };
 use crate::runtime::{LinuxSandboxRuntime, ManagedQemuVm, ManagedSandbox};
 use crate::uffd::{
@@ -232,7 +233,7 @@ impl LinuxSandboxRuntime {
                     .snapshot_store_dir
                     .join(".uffd-chunk-cache")
                     .join(&manifest.info.snapshot_id);
-                let (spawned, fc_inst) = clone_firecracker_from_remote_chunks(
+                let (spawned, fc_inst) = clone_firecracker_from_remote_chunks_with_telemetry(
                     spec,
                     manifest,
                     chunk_fetcher,
@@ -243,6 +244,7 @@ impl LinuxSandboxRuntime {
                     self.config.vm_boot_timeout_ms,
                     &self.config.firecracker_jailer,
                     &self.config.firecracker_snapshots,
+                    Some(Arc::clone(&self.uffd_telemetry)),
                 )
                 .await?;
                 Self::refresh_fc_runtime_meta(&fc_inst);

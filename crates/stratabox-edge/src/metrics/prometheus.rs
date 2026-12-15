@@ -353,6 +353,7 @@ impl EdgeDaemon {
         );
 
         self.append_host_http_recovery_and_l7_metrics(&mut b, edge_id);
+        self.append_uffd_and_block_metrics(&mut b, edge_id);
 
         b.finish()
     }
