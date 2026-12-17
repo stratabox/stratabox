@@ -369,7 +369,7 @@ The repository is organized as an acyclic Cargo workspace ([`Cargo.toml`](Cargo.
 - **OS & Architecture**: Linux **`x86_64` or `aarch64`** (Intel/AMD servers, NVIDIA Grace, AWS Graviton4, or Apple Silicon Linux VMs; kernel `6.12+` or `7.0+` recommended), running with `CAP_SYS_ADMIN` / `root` privileges for real kernel mounts, namespaces, cgroups v2, Netlink, and eBPF attachment.
 - **Kernel Subsystems**: Native file-backed `erofs`, `overlayfs`, `openat2(2)` (`RESOLVE_IN_ROOT`), `cgroups v2` (`memory`, `cpu`, `pids`, `cgroup.freeze`), `/dev/fuse`, `AF_NETLINK (NETLINK_ROUTE)`, `bpf(2)` (`connect4`/`connect6` + `udp4`/`udp6` over `BPF_MAP_TYPE_HASH_OF_MAPS`), `PR_SCHED_CORE`, Landlock, and `/dev/kvm` + `/dev/vhost-vsock`.
 - **Userspace Toolchain**:
-  - Rust `1.80+` (2021 Edition; `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` target + `musl-tools` recommended for building the 100% static guest agent)
+  - Rust `1.88+` (2021 Edition; `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` target + `musl-tools` recommended for building the 100% static guest agent)
   - Python `3.11+`
   - `erofs-utils` (`mkfs.erofs`, `1.7+` recommended for `--blobdev` and `--chunksize`) and `nftables` (`nft`)
   - Optional hypervisor, GPU & MAC binaries: `firecracker` (`v1.18+` for `MicroVm`), `qemu-system-x86_64` / `qemu-system-aarch64` (for `FullVm`), `sccache` (for `FnCall` `CompilerCachePool`), `apparmor_parser`

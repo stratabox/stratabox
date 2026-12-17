@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stratabox-harbor"
-version = "0.1.1"
+version = "0.2.0"
 description = "Harbor Framework environment backend powered by StrataBox elastic sandboxes."
 readme = "README.md"
 requires-python = ">=3.12"

@@ -364,11 +364,11 @@ deploy/
    images:
      - name: ghcr.io/stratabox/stratabox-control
        newName: ghcr.io/stratabox/stratabox-control
-       # newTag: v0.1.1
+       # newTag: v0.2.0
        digest: sha256:<control-image-digest>
      - name: ghcr.io/stratabox/stratabox-edge
        newName: ghcr.io/stratabox/stratabox-edge
-       # newTag: v0.1.1
+       # newTag: v0.2.0
        digest: sha256:<edge-image-digest>
    ```
 
@@ -380,7 +380,7 @@ deploy/
 # 1. 构建 Control Plane 镜像（非 root UID 10001，极简 debian:bookworm-slim，默认 STRATABOX_LOG_FORMAT=json）
 docker build \
   -f deploy/docker/Dockerfile.control \
-  -t ghcr.io/stratabox/stratabox-control:v0.1.1 \
+  -t ghcr.io/stratabox/stratabox-control:v0.2.0 \
   .
 
 # 2. 构建 Edge Runtime 镜像（内含 100% 静态 musl stratabox-agent + readelf 0 INTERP / 0 NEEDED 强检）
@@ -390,22 +390,22 @@ docker build \
   -f deploy/docker/Dockerfile.edge \
   --build-arg INSTALL_FIRECRACKER=true \
   --build-arg FIRECRACKER_VERSION=v1.18.0 \
-  -t ghcr.io/stratabox/stratabox-edge:v0.1.1 \
+  -t ghcr.io/stratabox/stratabox-edge:v0.2.0 \
   .
 
 # 3. 制品安全与静态链接复验
-docker run --rm --entrypoint id ghcr.io/stratabox/stratabox-control:v0.1.1
+docker run --rm --entrypoint id ghcr.io/stratabox/stratabox-control:v0.2.0
 # 预期：uid=10001(stratabox) gid=10001(stratabox) groups=10001(stratabox)
 
-docker run --rm --entrypoint /bin/bash ghcr.io/stratabox/stratabox-edge:v0.1.1 -c '
+docker run --rm --entrypoint /bin/bash ghcr.io/stratabox/stratabox-edge:v0.2.0 -c '
   ! readelf -l /usr/local/bin/stratabox-agent | grep -q INTERP &&
   ! readelf -d /usr/local/bin/stratabox-agent 2>/dev/null | grep -q "(NEEDED)" &&
   echo "PASS: 100% static musl stratabox-agent"
 '
 
 # 4. 推送至 GHCR 或企业私有镜像仓库（如使用私有仓库，同步修改 Overlay images[].newName）
-docker push ghcr.io/stratabox/stratabox-control:v0.1.1
-docker push ghcr.io/stratabox/stratabox-edge:v0.1.1
+docker push ghcr.io/stratabox/stratabox-control:v0.2.0
+docker push ghcr.io/stratabox/stratabox-edge:v0.2.0
 ```
 
 ### 4.3 Step 2：准备 K8s Edge 专属工作节点
@@ -578,7 +578,7 @@ Control Plane 静息态零每沙箱状态（`ApiServer::resting_sandbox_state_le
 ```bash
 # 1. 更新镜像版本（生产推荐通过 GitOps 修改 deploy/k8s/overlays/prod-baremetal-k8s/kustomization.yaml 的 newTag）
 kubectl -n stratabox-control set image deployment/stratabox-control \
-  stratabox-control=ghcr.io/stratabox/stratabox-control:v0.1.1
+  stratabox-control=ghcr.io/stratabox/stratabox-control:v0.2.0
 
 # 2. 监控滚动状态（maxUnavailable: 0，新 Pod 通过 /healthz 后才替换旧 Pod）
 kubectl -n stratabox-control rollout status deployment/stratabox-control --timeout=120s

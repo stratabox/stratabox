@@ -24,11 +24,11 @@ resources:
 images:
   - name: ghcr.io/stratabox/stratabox-control
     newName: ghcr.io/stratabox/stratabox-control
-    newTag: v0.1.1
+    newTag: v0.2.0
     # digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   - name: ghcr.io/stratabox/stratabox-edge
     newName: ghcr.io/stratabox/stratabox-edge
-    newTag: v0.1.1
+    newTag: v0.2.0
     # digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
 
 patches:

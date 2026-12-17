@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Optional image tag to publish (e.g. v0.1.0; leave empty for sha-<short> only)"
+        description: "Optional image tag to publish (e.g. v0.2.0; leave empty for sha-<short> only)"
         required: false
         default: ""
         type: string

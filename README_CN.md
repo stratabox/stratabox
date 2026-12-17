@@ -364,7 +364,7 @@ flowchart TB
 - **操作系统与硬件架构**：Linux **`x86_64` 或 `aarch64`**（Intel/AMD 服务器、NVIDIA Grace、AWS Graviton4 或 Apple Silicon Linux 虚拟机；推荐内核 `6.12+` 或 `7.0+`），需在具备 `CAP_SYS_ADMIN` / `root` 权限的宿主机环境运行真实挂载、命名空间、cgroup v2、Netlink 与 eBPF 操作。
 - **内核特性**：原生文件后端 `erofs`、`overlayfs`、`openat2(2)`（`RESOLVE_IN_ROOT`）、`cgroups v2`（含 `memory`、`cpu`、`pids`、`cgroup.freeze`）、`/dev/fuse`、`AF_NETLINK (NETLINK_ROUTE)`、`bpf(2)`（全局 `connect4`/`connect6` + `udp4`/`udp6` over `BPF_MAP_TYPE_HASH_OF_MAPS`）、`PR_SCHED_CORE`、Landlock 以及 `/dev/kvm` + `/dev/vhost-vsock`。
 - **用户态工具链**：
-  - Rust `1.80+`（Edition 2021；推荐安装 `x86_64-unknown-linux-musl` 或 `aarch64-unknown-linux-musl` 目标与 `musl-tools` 以构建 100% 静态沙箱内代理）
+  - Rust `1.88+`（Edition 2021；推荐安装 `x86_64-unknown-linux-musl` 或 `aarch64-unknown-linux-musl` 目标与 `musl-tools` 以构建 100% 静态沙箱内代理）
   - Python `3.11+`
   - `erofs-utils`（提供 `mkfs.erofs`，建议 `1.7+` 以支持 `--blobdev` 与 `--chunksize`）与 `nftables`（`nft`）
   - 虚拟化、GPU 与安全可选组件：`firecracker`（`v1.18+`，用于 `MicroVm`）、`qemu-system-x86_64` / `qemu-system-aarch64`（用于 `FullVm`）、`sccache`（用于 `FnCall` `CompilerCachePool`）、`apparmor_parser`

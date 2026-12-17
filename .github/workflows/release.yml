@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag name (e.g. v0.1.0)"
+        description: "Release tag name (e.g. v0.2.0)"
         required: true
         type: string
 
@@ -67,7 +67,7 @@ jobs:
       - name: Install musl toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends musl-tools
+          sudo apt-get install -y --no-install-recommends binutils musl-tools
 
       - name: Build release stratabox and stratabox-daemon (linux-${{ matrix.arch }})
         run: cargo build --locked --release -p stratabox-daemon
@@ -81,6 +81,10 @@ jobs:
             --target "${MUSL_TARGET}" -p stratabox-agent
           if LC_ALL=C readelf -l "target/${MUSL_TARGET}/release/stratabox-agent" | grep -q 'INTERP'; then
             echo "ERROR: stratabox-agent must be statically linked (PT_INTERP == None)"
+            exit 1
+          fi
+          if LC_ALL=C readelf -d "target/${MUSL_TARGET}/release/stratabox-agent" 2>/dev/null | grep -q '(NEEDED)'; then
+            echo "ERROR: stratabox-agent must have zero DT_NEEDED shared library dependencies"
             exit 1
           fi
 
